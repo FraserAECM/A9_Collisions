@@ -1,0 +1,97 @@
+[
+    {
+        "id": "birnam-tay",
+        "name": "Pass of Birnam to Tay Crossing dualling",
+        "place": "Dunkeld and Birnam",
+        "status": "proposed",
+        "from": [-3.5214, 56.5344],
+        "to": [-3.6218, 56.5758],
+        "summary": "8.4 km of single carriageway past Birnam and Dunkeld to be made dual carriageway, as part of dualling the A9 from Perth to Inverness.",
+        "facts": [
+            ["Length", "8.4 km"],
+            ["Estimated cost", "£427–486 million (April 2023 prices)"],
+            ["Stage", "Statutory process: draft orders exhibited in 2024 and June 2025"],
+            ["Timeline", "Procurement from summer 2028, contract spring 2029, open by end of 2033"]
+        ],
+        "sources": [
+            ["Transport Scotland: A9 Pass of Birnam to Tay Crossing", "https://www.transport.gov.scot/projects/a9-dualling-perth-to-inverness/a9-pass-of-birnam-to-tay-crossing/"],
+            ["Transport Scotland: A9 dualling programme details", "https://www.transport.gov.scot/projects/a9-dualling-perth-to-inverness/programme-details/"]
+        ]
+    },
+    {
+        "id": "tay-ballinluig",
+        "name": "Tay Crossing to Ballinluig dualling",
+        "place": "North of Dunkeld to Ballinluig",
+        "status": "construction",
+        "from": [-3.6218, 56.5758],
+        "to": [-3.6697, 56.6542],
+        "changeDate": "2026-01-05",
+        "changeLabel": "40 mph limit through the works",
+        "summary": "8.2 km of single carriageway being made dual carriageway. A 40 mph limit applies 24 hours a day until the new road opens.",
+        "facts": [
+            ["Length", "8.2 km"],
+            ["Funding", "£257 million committed (Q2 2025 prices)"],
+            ["Speed limit", "40 mph since 5 January 2026"],
+            ["Opens", "By the end of 2028"]
+        ],
+        "sources": [
+            ["A9 Dualling Programme: Tay Crossing to Ballinluig", "https://www.a9dualling.scot/a9-dualling/sections/a9-dualling-south/tay-crossing-to-ballinluig/"],
+            ["Transport Scotland: overnight A9 closures from 30 November", "https://www.transport.gov.scot/traffic-update/a9-dualling-tay-crossing-to-ballinluig-overnight-a9-closures-from-30-november/"]
+        ]
+    },
+    {
+        "id": "tomich",
+        "name": "Tomich junction roundabout",
+        "place": "Tomich, near Invergordon",
+        "status": "proposed",
+        "at": [-4.1835, 57.7093],
+        "summary": "Highland Council proposes replacing the staggered junction with a four-arm roundabout, linked to the Opportunity Cromarty Firth Green Freeport.",
+        "facts": [
+            ["Proposed by", "Highland Council"],
+            ["Planning", "Environmental screening decision December 2025 (ref. 25/04639/SCRE)"],
+            ["Funding and dates", "Not confirmed"]
+        ],
+        "sources": [
+            ["Press and Journal: roundabout plans for A9 Tomich junction", "https://www.pressandjournal.co.uk/fp/news/6914502/plans-unveiled-roundabout-a9-tomich-junction/"],
+            ["Highland planning record 25/04639/SCRE", "https://planning-records.uk/highland/2025/2504639scre/"]
+        ]
+    },
+    {
+        "id": "tain",
+        "name": "Tain bypass safety measures",
+        "place": "Tain, Lidl to Asda junctions",
+        "status": "done",
+        "from": [-4.0670, 57.8171],
+        "to": [-4.0479, 57.8035],
+        "summary": "A lower speed limit and other measures are in place on the Tain bypass. Roundabouts at the Asda and Lidl junctions have been studied, but no decision has been found.",
+        "facts": [
+            ["In place", "50 mph limit, mobile speed cameras, better signs and road markings"],
+            ["Studied", "Roundabouts at the Asda and Lidl junctions (Transport Scotland consultants)"],
+            ["Requested", "A roundabout at Knockbreck, asked for by Highland councillors"],
+            ["Official counts", "Injury collisions Lidl to Asda: 4, 4, 3, 0 and 2 for 2019 to 2023"]
+        ],
+        "sources": [
+            ["gov.scot: A9 accidents at Tain (EIR release)", "https://www.gov.scot/publications/foi-202400424585/"],
+            ["Ross-shire Journal: roundabouts floated for Easter Ross A9 junctions", "https://www.ross-shirejournal.co.uk/news/roundabout-probe-at-tain-bypass-welcomed-by-msp-185231/"],
+            ["Northern Times: fix A9 accident blackspot before 250 new homes built", "https://www.northern-times.co.uk/news/fix-a9-accident-blackspot-before-250-new-homes-built-counci-384766/"]
+        ]
+    },
+    {
+        "id": "berriedale",
+        "name": "Berriedale Braes improvement",
+        "place": "Berriedale",
+        "status": "done",
+        "at": [-3.4996, 58.1843],
+        "changeDate": "2020-08-21",
+        "changeLabel": "new road opened",
+        "summary": "The hairpin bend on the steep Berriedale Braes was removed and the road realigned.",
+        "facts": [
+            ["Cost", "£9.6 million"],
+            ["Opened", "21 August 2020"]
+        ],
+        "sources": [
+            ["Transport Scotland: A9 Berriedale Braes Improvement Project", "https://www.transport.gov.scot/projects/a9-berriedale-braes-improvement-project/project-details/"],
+            ["Transport Scotland: new A9 improvement at Berriedale opens", "https://www.transport.gov.scot/news/new-a9-improvement-at-berriedale-opens-today/"]
+        ]
+    }
+]

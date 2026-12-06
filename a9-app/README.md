@@ -53,6 +53,16 @@ Add a file for a new year and re-run `prepare_data.py`. Rates are collisions
 per 100 million vehicle-km: collisions ÷ (mean daily flow × 365 × km × years),
 with the provisional year counted only up to its latest collision.
 
+## Road changes (safety schemes)
+
+`src/data/schemes.json` lists the safety schemes shown in the "Road changes"
+layer. Each has a `status` (`done`, `construction` or `proposed`), either `at`
+(a junction, `[lon, lat]`) or `from` and `to` (a stretch), a summary, facts
+and source links. Add `changeDate` (`yyyy-mm-dd`) and `changeLabel` to get a
+before-and-after comparison of collisions. Edit the file to add a scheme or
+update its status; no code changes are needed. A link ending
+`?scheme=<id>` opens that scheme's details.
+
 ## Where to change things
 
 | What | Where |

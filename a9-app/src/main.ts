@@ -16,6 +16,7 @@ import * as maplibregl from "maplibre-gl"
 import { MapAdapter } from "./map-adapter"
 import routeData from "./data/route.json"
 import collisionData from "./data/collisions.json"
+import schemeData from "./data/schemes.json"
 import "./styles.css"
 
 // ─── Data ──────────────────────────────────────────────────────────────────
@@ -153,7 +154,7 @@ const RATE_MIN_KM     = 2
 // ─── State ─────────────────────────────────────────────────────────────────
 
 // Layers the "Layers" switches turn on and off.
-const layers = { points: true, bars: true, zones: true }
+const layers = { points: true, bars: true, zones: true, schemes: true }
 
 const state = {
     severities: new Set(SEVERITY.map(s => s.code)),
@@ -251,6 +252,65 @@ const isShown = (c: Collision) => state.severities.has(c.severity) && state.year
 
 const formatKm = (km: number) => km < 1 ? `${Math.round(km * 1000)} m` : `${km} km`
 
+// ─── Road changes (safety schemes, from src/data/schemes.json) ─────────────
+
+interface Scheme {
+    id: string
+    name: string
+    place: string
+    status: "done" | "construction" | "proposed"
+    at?: [number, number]          // a junction or spot…
+    from?: [number, number]        // …or a stretch of road
+    to?: [number, number]
+    changeDate?: string            // yyyy-mm-dd: when the change took effect, for before / after
+    changeLabel?: string
+    summary: string
+    facts: [string, string][]
+    sources: [string, string][]
+}
+const STATUS = {
+    done:         { name: "In place",           line: "solid" },
+    construction: { name: "Under construction", line: "dashed" },
+    proposed:     { name: "Proposed",           line: "dotted" },
+}
+const SCHEME_COLOR   = "#542788"   // purple (ColorBrewer PuOr): apart from the teal road and red / beige / blue points
+const SCHEME_POINT_M = 500         // collisions within this distance along the road count for a junction
+
+/** Ratio along the route of the point on the road nearest a lon/lat. */
+function posOf(p: [number, number]): number {
+    const k = Math.cos(p[1] * Math.PI / 180)
+    let best = 0, bestD = Infinity
+    for (let i = 0; i < ROUTE.length - 1; i++) {
+        const a = ROUTE[i], b = ROUTE[i + 1]
+        const ax = (a[0] - p[0]) * k, ay = a[1] - p[1]
+        const dx = (b[0] - a[0]) * k, dy = b[1] - a[1]
+        const len = dx * dx + dy * dy
+        const t = len ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len)) : 0
+        const d = (ax + t * dx) ** 2 + (ay + t * dy) ** 2
+        if (d < bestD) { bestD = d; best = (cumulative[i] + t * (cumulative[i + 1] - cumulative[i])) / LENGTH_KM }
+    }
+    return best
+}
+
+const SCHEMES = (schemeData as Scheme[]).map(s => {
+    const isPoint = !!s.at
+    const a = posOf(s.at ?? s.from!), b = s.at ? a : posOf(s.to!)
+    const pos0 = Math.min(a, b), pos1 = Math.max(a, b)
+    // Range of road whose collisions belong to the scheme.
+    const half = SCHEME_POINT_M / 1000 / LENGTH_KM
+    const range: [number, number] = isPoint ? [Math.max(0, pos0 - half), Math.min(1, pos0 + half)] : [pos0, pos1]
+    // The scheme's road on the map: a stretch follows the route.
+    const path: [number, number][] = isPoint ? [routeAt(pos0)]
+        : [routeAt(pos0), ...ROUTE.slice(routeIndex(pos0) + 1, routeIndex(pos1) + 1), routeAt(pos1)]
+    return { ...s, isPoint, range, path }
+})
+
+const isoDate = (d: string) => d.split("/").reverse().join("-")    // dd/mm/yyyy → yyyy-mm-dd
+const DATA_START = COLLISIONS.map(c => isoDate(c.date)).reduce((a, b) => a < b ? a : b)
+const DATA_END   = COLLISIONS.map(c => isoDate(c.date)).reduce((a, b) => a > b ? a : b)
+const yearsBetween = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / (365.25 * 864e5)
+const formatDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })
+
 // ─── Mount ─────────────────────────────────────────────────────────────────
 
 const container = document.getElementById("map") as HTMLDivElement
@@ -269,6 +329,15 @@ if (!location.hash) m.fitBounds(bounds, { padding: { top: 40, bottom: 120, left:
 // ─── SVG layers: route, bars, labels, dots (last = on top) ─────────────────
 
 const canvas    = rvg.canvas
+// Road changes: a wide band along the scheme's stretch, under the road line.
+const schemeLayer = canvas.layer("schemes-")
+const schemeLines = SCHEMES.map(s => {
+    if (s.isPoint) return null
+    const line = schemeLayer.visuals.polyline(`line-${s.status}`)
+    const el = Svg.get(line)
+    el.style.pointerEvents = "visibleStroke"
+    return line
+})
 const routeLayer = canvas.layer("route-")
 const routeLine = routeLayer.visuals.polyline("line")
 
@@ -303,6 +372,28 @@ const townLayer  = canvas.layer("towns-")
 const townOrder  = TOWNS.map((_, i) => i).sort((a, b) => (TOWNS[b].sort ?? 0) - (TOWNS[a].sort ?? 0))
 const townDots   = TOWNS.map(() => townLayer.visuals.circle("town-dot"))
 const townLabels = TOWNS.map(t => townLayer.text.label(t.name, "town"))
+
+// Road changes: junction markers and names, above towns, below the points.
+const markLayer    = canvas.layer("marks-")
+const schemeMarks  = SCHEMES.map(s => s.isPoint ? markLayer.visuals.circle(`marker-${s.status}`) : null)
+const schemeLabels = SCHEMES.map(s => markLayer.text.label(s.name, "label"))
+SCHEMES.forEach((s, i) => {
+    for (const v of [schemeLines[i], schemeMarks[i]]) {
+        if (!v) continue
+        const el = Svg.get(v)
+        if (v === schemeMarks[i]) el.style.pointerEvents = "all"
+        el.addEventListener("mouseenter", () => {
+            tooltip.innerHTML = `<strong>${s.name}</strong><br>${STATUS[s.status].name} · click for details`
+            tooltip.hidden = false
+        })
+        el.addEventListener("mousemove", e => {
+            tooltip.style.left = `${e.clientX + 14}px`
+            tooltip.style.top  = `${e.clientY + 14}px`
+        })
+        el.addEventListener("mouseleave", () => { tooltip.hidden = true })
+        el.addEventListener("click", () => showSchemeDock(i))
+    }
+})
 
 const dotLayer = canvas.layer("dots-")
 const dotOrder = COLLISIONS.map((_, i) => i).sort((a, b) => COLLISIONS[b].severity - COLLISIONS[a].severity)
@@ -410,6 +501,17 @@ map.onRender(() => {
     const screen = ROUTE.map(p => m.project(p))
     Polylines.copy(screen, routeLine)
 
+    // Road changes: bands along stretches, markers at junctions.
+    const schemeAnchors: ({ x: number, y: number } | null)[] = SCHEMES.map((s, i) => {
+        const pts = s.path.map(p => m.project(p))
+        const mid = pts[Math.floor(pts.length / 2)]
+        const show = layers.schemes && pts.some(p => near(p, 20))
+        const line = schemeLines[i], mark = schemeMarks[i]
+        if (line) { line.mounted.value = show; if (show) Polylines.copy(pts, line) }
+        if (mark) { mark.mounted.value = show; if (show) Circles.circleAt(pts[0], 7, mark) }
+        return show ? mid : null
+    })
+
     // Zone circles: their radius in metres, at least 14 px.
     const zoneTops: { x: number, y: number }[] = []
     zoneCircles.forEach((circle, i) => {
@@ -466,6 +568,16 @@ map.onRender(() => {
         if (!label.mounted.value) return
         placed.push({ ...t, w })
         Vectors.copy(t, label)
+    })
+    // Road-change names next, 12 px right of the scheme.
+    schemeLabels.forEach((label, i) => {
+        const p = schemeAnchors[i]
+        const w = 6.4 * label.value.length
+        const at = p && { x: p.x + 12, y: p.y }
+        label.mounted.value = !!at && free({ x: at.x + w / 2, y: at.y }, w)
+        if (!label.mounted.value || !at) return
+        placed.push({ x: at.x + w / 2, y: at.y, w })
+        Vectors.copy(at, label)
     })
     // Towns next, largest first: label starts 8 px right of the town.
     for (const i of townOrder) {
@@ -630,12 +742,17 @@ const dock = document.getElementById("dock")!
 let docked: number = -1       // collision shown in the dock
 let dockZone: number = -1     // zone shown in the dock
 let dockPinned = false        // false while only hovering a zone
+let dockScheme = -1           // road change shown in the dock
 
 function closeDock() {
     dock.hidden = true
     if (docked >= 0) dots[docked].applyStyleDirective("@class-remove selected")
     if (dockZone >= 0) zoneCircles[dockZone].applyStyleDirective("@class-remove zone-hot")
-    docked = dockZone = -1
+    if (dockScheme >= 0) {
+        schemeLines[dockScheme]?.applyStyleDirective("@class-remove hot")
+        schemeMarks[dockScheme]?.applyStyleDirective("@class-remove hot")
+    }
+    docked = dockZone = dockScheme = -1
     dockPinned = false
 }
 
@@ -746,6 +863,100 @@ function showZoneDock(i: number, pin: boolean) {
         }))
 }
 
+/** Collisions per 100 million vehicle-km over a stretch and a number of years. */
+function rateOver(count: number, from: number, to: number, years: number): number {
+    const exposure = vehicleKm(from, to) * years
+    return exposure > 0 ? count / exposure * 1e8 : 0
+}
+
+/** The dock for a road change: what it is, the collisions there, and before / after. */
+function showSchemeDock(i: number) {
+    const s = SCHEMES[i]
+    closeDock()
+    dockPinned = true
+    dockScheme = i
+    schemeLines[i]?.applyStyleDirective("@class hot")
+    schemeMarks[i]?.applyStyleDirective("@class hot")
+
+    // All years (so before / after can be compared); the severity filter applies.
+    const [from, to] = s.range
+    const bySeverity = (c: Collision) => state.severities.has(c.severity)
+    const list = COLLISIONS.filter(c => bySeverity(c) && c.pos >= from && c.pos <= to)
+    const per = SEVERITY.map(sv => ({ ...sv, count: list.filter(c => c.severity === sv.code).length }))
+    const casualties = list.reduce((n, c) => n + c.casualties, 0)
+    const allYears = YEARS.reduce((n, y) => n + (COVERAGE[y] ?? 1), 0)
+    const rate = rateOver(list.length, from, to, allYears)
+    const a9   = rateOver(COLLISIONS.filter(bySeverity).length, 0, 1, allYears)
+    const perYear = YEARS.map(y => ({ y, count: list.filter(c => c.year === y).length }))
+    const maxYear = Math.max(1, ...perYear.map(p => p.count))
+    const where = s.isPoint ? `within ${SCHEME_POINT_M} m along the road` : `on this ${((to - from) * LENGTH_KM).toFixed(1)} km stretch`
+
+    let change = ""
+    if (s.changeDate && s.changeDate <= DATA_START) {
+        change = `<h3>Before and after</h3><p class="note">The change (${s.changeLabel ?? "change"}, ${formatDate(s.changeDate)}) ` +
+            `came before this data starts, so all collisions shown are after it.</p>`
+    } else if (s.changeDate && s.changeDate < DATA_END) {
+        const before = list.filter(c => isoDate(c.date) < s.changeDate!).length
+        const after  = list.length - before
+        const yB = yearsBetween(DATA_START, s.changeDate), yA = yearsBetween(s.changeDate, DATA_END)
+        const rows = [
+            { name: "Before", n: before, years: yB, span: `${formatDate(DATA_START)} to ${formatDate(s.changeDate)}` },
+            { name: "After",  n: after,  years: yA, span: `${formatDate(s.changeDate)} to ${formatDate(DATA_END)}` },
+        ]
+        const maxPa = Math.max(0.1, ...rows.map(r => r.n / r.years))
+        change = `<h3>Before and after: ${s.changeLabel ?? "change"}</h3>` +
+            rows.map(r => `<div class="ba-row"><span class="ba-name">${r.name}</span>` +
+                `<span class="ba-bar"><span style="width:${(r.n / r.years) / maxPa * 100}%"></span></span>` +
+                `<span class="ba-val"><b>${(r.n / r.years).toFixed(1)}</b> a year</span></div>` +
+                `<div class="ba-span">${r.n} collision${r.n === 1 ? "" : "s"} in ${r.years.toFixed(1)} years: ${r.span}</div>`).join("") +
+            `<p class="note">Small numbers: a difference of a few collisions a year can be chance. ` +
+            (yA < 2 ? "Less than two years of data after the change. " : "") +
+            `Collisions also tend to fall after a bad spell even without a change.</p>`
+    }
+
+    openDock(
+        `<div class="dock-severity" style="background:${SCHEME_COLOR};color:#fff">${s.name}</div>` +
+        `<div class="zone-summary">` +
+        `<div class="scheme-status status-${s.status}">${STATUS[s.status].name} · ${s.place}</div>` +
+        `<p>${s.summary}</p>` +
+        `<table>${s.facts.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join("")}</table>` +
+        `<h3>Collisions here, ${YEARS[0]}–${YEARS[YEARS.length - 1]}</h3>` +
+        `<div class="zone-figures"><div><b>${list.length}</b>collisions</div><div><b>${casualties}</b>casualties</div></div>` +
+        `<div class="stack-legend">` + per.map(sv => `<span><span class="swatch" style="background:${sv.color}"></span>${sv.count} ${sv.name.toLowerCase()}</span>`).join("") + `</div>` +
+        `<div class="zone-rate"><b>${rate.toFixed(1)}</b> per 100M vehicle-km ` +
+        `<span class="${rate > a9 * 1.5 && list.length >= 5 ? "hi" : ""}">(${(rate / a9).toFixed(1)}× the A9 average of ${a9.toFixed(1)})</span>` +
+        (list.length < 5 ? `<br><span class="note">Only ${list.length} collision${list.length === 1 ? "" : "s"}: too few for a reliable rate.</span>` : "") + `</div>` +
+        `<div class="years">` + perYear.map(p => `<div class="year"><span class="count">${p.count || ""}</span>` +
+            `<span class="col" style="height:${(p.count / maxYear) * 48}px"></span><span class="label">${String(p.y).slice(2)}</span></div>`).join("") + `</div>` +
+        `<p class="note">Collisions ${where}. All years; the severity filter applies. ${YEARS[YEARS.length - 1]} is provisional.</p>` +
+        change +
+        `<h3>Sources</h3><ul class="sources">` +
+        s.sources.map(([t, u]) => `<li><a href="${u}" target="_blank" rel="noopener">${t}</a></li>`).join("") + `</ul>` +
+        `<p class="note">Status as reported in these sources; check them for the latest. Locations are approximate.</p>` +
+        `</div>`, "#fff")
+}
+
+// Sidebar list: click to go to the scheme and open its details.
+const schemeList = document.getElementById("scheme-list")!
+SCHEMES.forEach((s, i) => {
+    const b = document.createElement("button")
+    b.type = "button"
+    b.className = "scheme-item"
+    b.innerHTML = `<span class="scheme-key key-${s.status}" aria-hidden="true"></span><span><b>${s.place}</b><br><small>${s.name} · ${STATUS[s.status].name.toLowerCase()}</small></span>`
+    b.addEventListener("click", () => {
+        if (s.isPoint) m.flyTo({ center: s.path[0], zoom: 13 })
+        else {
+            const lo = s.path.map(p => p[0]), la = s.path.map(p => p[1])
+            m.fitBounds([[Math.min(...lo), Math.min(...la)], [Math.max(...lo), Math.max(...la)]],
+                { padding: { top: 60, bottom: 60, left: panelWidth() + 60, right: 360 }, maxZoom: 13 })
+        }
+        showSchemeDock(i)
+    })
+    schemeList.appendChild(b)
+})
+// A link with ?scheme=<id> (ids in schemes.json) opens that scheme.
+const linked = SCHEMES.findIndex(s => s.id === new URLSearchParams(location.search).get("scheme"))
+
 // ─── Panel controls ────────────────────────────────────────────────────────
 
 /** A slider switch with an optional colour swatch. */
@@ -766,6 +977,7 @@ const layerSwitches = document.getElementById("layer-switches")!
 checkbox(layerSwitches, "Collision points", null, on => { layers.points = on }, false)
 checkbox(layerSwitches, "Histogram",        null, on => { layers.bars = on }, false)
 checkbox(layerSwitches, "Hotspot zones",    null, on => { layers.zones = on; if (!on && dockZone >= 0) closeDock() }, false)
+checkbox(layerSwitches, "Road changes",     null, on => { layers.schemes = on; if (!on && dockScheme >= 0) closeDock() }, false)
 
 const severityFilters = document.getElementById("severity-filters")!
 for (const s of SEVERITY)
@@ -836,3 +1048,4 @@ m.addControl(new maplibregl.ScaleControl({ maxWidth: SCALE_PX, unit: "metric" })
 m.on("zoomend", () => rebin())
 
 refresh()
+if (linked >= 0) showSchemeDock(linked)
