@@ -1,0 +1,20 @@
+# VisQuill lab: not part of this project (the GDK is installed from npm)
+visquill-lab/
+
+# Installed packages and build output (recreated by npm install / npm run build)
+node_modules/
+a9-app/dist/
+
+# Large raw data, too big for GitHub (100 MB file limit)
+data/*.csv
+data/GIS/Road-Traffic-Collisions_Pt.*
+
+# Python environments and caches
+.venv/
+venv/
+__pycache__/
+
+# Editor and OS files
+.vscode/
+.DS_Store
+Thumbs.db

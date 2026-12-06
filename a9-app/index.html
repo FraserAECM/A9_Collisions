@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Collision along A9 2021 - 2026</title>
+</head>
+<body>
+    <div id="map"></div>
+
+    <aside id="panel">
+        <h1>Collision along A9 2021 - 2026</h1>
+
+        <div id="stats" class="stats"></div>
+
+        <section>
+            <h2>Layers</h2>
+            <div id="layer-switches" class="filters switches"></div>
+        </section>
+
+        <section>
+            <h2>Bar height</h2>
+            <div id="metric" class="segmented" role="group" aria-label="Bar height">
+                <button data-metric="count" aria-pressed="true">Collisions</button>
+                <button data-metric="rate" aria-pressed="false">Rate per traffic</button>
+            </div>
+            <p id="metric-note" class="note"></p>
+        </section>
+
+        <section>
+            <h2>Severity</h2>
+            <div id="severity-filters" class="filters"></div>
+        </section>
+
+        <section>
+            <h2>Year</h2>
+            <div class="year-slider">
+                <button id="year-play" type="button">▶ Play</button>
+                <input id="year-slider" type="range" min="0" step="1" value="0" aria-label="Year">
+                <span id="year-value"></span>
+            </div>
+            <div id="year-filters" class="filters"></div>
+        </section>
+
+        <section>
+            <h2>Zones</h2>
+            <p id="zone-note" class="note"></p>
+            <p class="note">Circle size shows the number of collisions. Hover or click a zone for details.</p>
+        </section>
+
+        <section>
+            <h2>In view</h2>
+            <div id="in-view"></div>
+        </section>
+
+        <p id="scale-note" class="note"></p>
+        <p class="note">
+            Counts are not adjusted for traffic volume. 2026 figures are provisional and cover January to November only.
+            Hover a bar for details; click a dot for the collision.
+        </p>
+
+        <footer>
+            Collisions: <a href="https://www.gov.uk/government/statistical-data-sets/road-safety-open-data" target="_blank" rel="noopener">DfT STATS19</a> (OGL v3.0).
+            Traffic: <a href="https://roadtraffic.dft.gov.uk/" target="_blank" rel="noopener">DfT road traffic statistics</a>, average daily flow 2021–2025 (OGL v3.0).
+            Route: OS Open Roads, contains OS data © Crown copyright and database right.
+            Map: <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a> © OpenMapTiles © OpenStreetMap contributors.
+            Made with the <a href="https://visquill.com/products/gdk" target="_blank" rel="noopener">VisQuill GDK</a>.
+        </footer>
+    </aside>
+
+    <aside id="dock" hidden></aside>
+
+    <div id="tooltip" hidden></div>
+
+    <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

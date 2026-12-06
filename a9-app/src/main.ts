@@ -1,0 +1,838 @@
+/**
+ * A9 road collisions: a map of the A9 from Polmont to Scrabster with a
+ * histogram beside the road. The route is cut into stretches of equal length
+ * (shorter as you zoom in); each stretch with collisions gets a bar whose
+ * height is its number of collisions.
+ *
+ * MapLibre draws the basemap. VisQuill draws, in SVG and re-projected on every
+ * map frame: the route, the bars beside it, and the collision dots on top.
+ *
+ * Data comes from scripts/prepare_data.py (run it after changing the GIS data).
+ */
+
+import { Polylines, Bars, Circles, Rectangles, Segments, Svg, Vectors,
+         type RvgRectangle, type RvgCircle } from "@visquill/visquill-gdk"
+import * as maplibregl from "maplibre-gl"
+import { MapAdapter } from "./map-adapter"
+import routeData from "./data/route.json"
+import collisionData from "./data/collisions.json"
+import "./styles.css"
+
+// ─── Data ──────────────────────────────────────────────────────────────────
+
+interface Collision {
+    id: string
+    pos: number        // along the road: 0 = Polmont (south end), 1 = Scrabster (north end)
+    lon: number
+    lat: number
+    year: number
+    date: string
+    severity: number   // 1 fatal, 2 serious, 3 slight
+    vehicles: number
+    casualties: number
+    speedLimit: number
+    // STATS19 codes (-1 = not recorded), decoded by CODES below
+    time: string       // fraction of the day
+    day: number
+    roadType: number
+    junction: number
+    light: number
+    weather: number
+    surface: number
+    special: number
+    hazards: number
+    urban: number
+    police: number
+}
+
+const ROUTE      = routeData.coords as [number, number][]
+// Traffic: DfT annual average daily flow (all motor vehicles) at each route
+// point, from the nearest count point (mean of the years downloaded).
+const AADF       = routeData.aadf as number[]
+// Share of each year the collision data covers (the provisional year is partial).
+const COVERAGE   = routeData.yearCoverage as Record<string, number>
+// Label for the provisional year (all of its data is used).
+const PROVISIONAL_YEAR = 2026, PROVISIONAL_LABEL = "January to November (provisional)"
+const COLLISIONS = collisionData as Collision[]
+const YEARS      = [...new Set(COLLISIONS.map(c => c.year))].sort()
+
+const SEVERITY = [
+    // Colour-blind-safe (ColorBrewer RdBu / BrBG): red, beige, blue. `edge` is a
+    // darker shade for outlines; `ink` a shade with at least 4.5:1 contrast on white for text.
+    { code: 1, name: "Fatal",   color: "#b2182b", edge: "#67001f", text: "#ffffff", ink: "#b2182b" },
+    { code: 2, name: "Serious", color: "#dfc27d", edge: "#8c510a", text: "#3b2a06", ink: "#8c510a" },
+    { code: 3, name: "Slight",  color: "#4393c3", edge: "#053061", text: "#ffffff", ink: "#2166ac" },
+]
+
+// STATS19 code lists (DfT road safety data guide).
+const CODES: Record<string, Record<number, string>> = {
+    day: { 1: "Sunday", 2: "Monday", 3: "Tuesday", 4: "Wednesday", 5: "Thursday", 6: "Friday", 7: "Saturday" },
+    roadType: { 1: "Roundabout", 2: "One way street", 3: "Dual carriageway", 6: "Single carriageway", 7: "Slip road", 12: "One way street / slip road" },
+    junction: { 0: "Not at or within 20 m of a junction", 1: "Roundabout", 2: "Mini-roundabout", 3: "T or staggered junction",
+        5: "Slip road", 6: "Crossroads", 7: "More than 4 arms", 8: "Private drive or entrance", 9: "Other junction" },
+    light: { 1: "Daylight", 4: "Darkness, lights lit", 5: "Darkness, lights unlit", 6: "Darkness, no lighting", 7: "Darkness, lighting unknown" },
+    weather: { 1: "Fine", 2: "Raining", 3: "Snowing", 4: "Fine, high winds", 5: "Raining, high winds", 6: "Snowing, high winds", 7: "Fog or mist", 8: "Other" },
+    surface: { 1: "Dry", 2: "Wet or damp", 3: "Snow", 4: "Frost or ice", 5: "Flood over 3 cm", 6: "Oil or diesel", 7: "Mud" },
+    special: { 1: "Traffic signal out", 2: "Traffic signal defective", 3: "Sign or marking defective", 4: "Roadworks",
+        5: "Road surface defective", 6: "Oil or diesel", 7: "Mud" },
+    hazards: { 1: "Vehicle load on road", 2: "Other object on road", 3: "Previous accident", 4: "Dog on road",
+        5: "Other animal on road", 6: "Pedestrian in carriageway (not injured)", 7: "Animal in carriageway" },
+    urban: { 1: "Urban", 2: "Rural" },
+    police: { 1: "Yes", 2: "No", 3: "No, reported by self-completion form" },
+}
+
+// Places along the A9, for "near …" in the tooltip.
+const PLACES: [string, number, number][] = [
+    ["Polmont", -3.715, 55.990], ["Stirling", -3.940, 56.120], ["Dunblane", -3.965, 56.186],
+    ["Auchterarder", -3.700, 56.300], ["Perth", -3.437, 56.396], ["Dunkeld", -3.586, 56.565],
+    ["Pitlochry", -3.735, 56.703], ["Blair Atholl", -3.850, 56.765], ["Drumochter", -4.230, 56.850],
+    ["Dalwhinnie", -4.243, 56.935], ["Newtonmore", -4.125, 57.063], ["Kingussie", -4.052, 57.081],
+    ["Aviemore", -3.829, 57.195], ["Carrbridge", -3.830, 57.282], ["Tomatin", -4.000, 57.330],
+    ["Inverness", -4.224, 57.478], ["Alness", -4.259, 57.694], ["Tain", -4.053, 57.811],
+    ["Dornoch", -4.030, 57.880], ["Golspie", -3.976, 57.972], ["Brora", -3.853, 58.009],
+    ["Helmsdale", -3.656, 58.117], ["Dunbeath", -3.426, 58.250], ["Latheron", -3.370, 58.280],
+    ["Thurso", -3.522, 58.593], ["Scrabster", -3.548, 58.611],
+]
+
+// Towns along the A9; sort = population, so larger towns win when labels overlap.
+const TOWNS: { name: string, lon: number, lat: number, sort?: number }[] = [
+    { name: "Polmont",      sort: 5040 },
+    { name: "Stirling",     sort: 37910 },
+    { name: "Dunblane",     sort: 8798 },
+    { name: "Auchterarder", sort: 6061 },
+    { name: "Perth",        sort: 47350 },
+    { name: "Dunkeld",      sort: 1194 },
+    { name: "Pitlochry",    sort: 2694 },
+    { name: "Blair Atholl", sort: 650 },
+    { name: "Dalwhinnie",   sort: 80 },
+    { name: "Newtonmore",   sort: 1120 },
+    { name: "Kingussie",    sort: 1470 },
+    { name: "Aviemore",     sort: 3230 },
+    { name: "Carrbridge",   sort: 708 },
+    { name: "Tomatin",      sort: 183 },
+    { name: "Inverness",    sort: 47790 },
+    { name: "Alness",       sort: 5943 },
+    { name: "Tain",         sort: 3548 },
+    { name: "Dornoch",      sort: 1415 },
+    { name: "Golspie",      sort: 1290 },
+    { name: "Brora",        sort: 1210 },
+    { name: "Helmsdale",    sort: 764 },
+    { name: "Dunbeath" },
+    { name: "Latheron" },
+    { name: "Thurso",       sort: 7426 },
+    { name: "Scrabster" },
+].map(t => {
+    const p = PLACES.find(q => q[0] === t.name)!
+    return { ...t, lon: p[1], lat: p[2] }
+})
+
+// ─── Chart layout ──────────────────────────────────────────────────────────
+
+const ROAD_TOLERANCE  = 6     // px: the direction guide stays this close to the road
+const GUIDE_SMOOTHING = 3     // smoothing passes for the direction guide
+// Zones: places with 5 or more collisions within ZONE_RADIUS_M.
+const ZONE_RADIUS_M   = 500
+const ZONE_MIN        = 5
+const ZONE_PX         = 7     // circle radius = ZONE_PX × √collisions (5 → 16 px, 20 → 31 px)
+const BAR_GAP         = 1     // px between neighbouring bars
+const LEFT            = true  // bars on the left of the direction of travel (west)
+// Stretch length follows the zoom: bars about BAR_TARGET_PX wide, rounded to
+// one of STRETCHES_KM (100 m to 20 km).
+const BAR_TARGET_PX   = 9
+const STRETCHES_KM    = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20]
+// Gap between road and bars: OFFSET_M on the ground, kept within these px.
+const OFFSET_M = 800, OFFSET_MIN_PX = 16, OFFSET_MAX_PX = 45
+// Zoom from which the sidebar shows the "in view" graphic.
+const IN_VIEW_ZOOM    = 8.5
+// Collision points are shown only once the scale bar reads POINTS_SCALE_M or less.
+const SCALE_PX = 120, POINTS_SCALE_M = 500
+// In "rate" mode stretches are at least this long: over shorter ones a single
+// collision gives a meaningless rate.
+const RATE_MIN_KM     = 2
+
+// ─── State ─────────────────────────────────────────────────────────────────
+
+// Layers the "Layers" switches turn on and off.
+const layers = { points: true, bars: true, zones: true }
+
+const state = {
+    severities: new Set(SEVERITY.map(s => s.code)),
+    years:      new Set(YEARS),
+    binKm:      5,
+    metric:     "count" as "count" | "rate",   // what bar height shows
+}
+
+interface Bin {
+    from: number            // ratio along the road
+    to: number
+    counts: [number, number, number]  // fatal, serious, slight
+    total: number
+    rate: number            // collisions per 100 million vehicle-km
+}
+let bins: Bin[] = []        // only stretches with at least one collision
+let maxValue = 1
+const barValue = (b: Bin) => state.metric === "count" ? b.total : b.rate
+const formatValue = (v: number) => state.metric === "count" ? String(v) : v < 10 ? v.toFixed(1) : String(Math.round(v))
+
+// ─── Geography along the route ─────────────────────────────────────────────
+
+const haversine = (a: [number, number], b: [number, number]) => {
+    const R = 6371, rad = Math.PI / 180
+    const dLat = (b[1] - a[1]) * rad, dLon = (b[0] - a[0]) * rad
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * rad) * Math.cos(b[1] * rad) * Math.sin(dLon / 2) ** 2
+    return 2 * R * Math.asin(Math.sqrt(h))
+}
+const cumulative = [0]
+for (let i = 1; i < ROUTE.length; i++) cumulative.push(cumulative[i - 1] + haversine(ROUTE[i - 1], ROUTE[i]))
+const LENGTH_KM = cumulative[cumulative.length - 1]
+
+/** The lon/lat at a ratio along the route. */
+function routeAt(ratio: number): [number, number] {
+    const d = ratio * LENGTH_KM
+    let lo = 0, hi = cumulative.length - 1
+    while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1
+        if (cumulative[mid] <= d) lo = mid; else hi = mid
+    }
+    const t = (d - cumulative[lo]) / ((cumulative[hi] - cumulative[lo]) || 1)
+    return [ROUTE[lo][0] + t * (ROUTE[hi][0] - ROUTE[lo][0]), ROUTE[lo][1] + t * (ROUTE[hi][1] - ROUTE[lo][1])]
+}
+
+/** Index of the route point at or before a ratio along the road. */
+function routeIndex(ratio: number): number {
+    const d = ratio * LENGTH_KM
+    let lo = 0, hi = cumulative.length - 1
+    while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1
+        if (cumulative[mid] <= d) lo = mid; else hi = mid
+    }
+    return lo
+}
+
+/** Vehicle-km driven on the road between two ratios, per year of data. */
+function vehicleKm(from: number, to: number): number {
+    let sum = 0
+    for (let i = routeIndex(from); i < cumulative.length - 1 && cumulative[i] < to * LENGTH_KM; i++) {
+        const a = Math.max(cumulative[i], from * LENGTH_KM), b = Math.min(cumulative[i + 1], to * LENGTH_KM)
+        if (b > a) sum += AADF[i] * (b - a)
+    }
+    return sum * 365
+}
+
+/** Years of data selected, counting the partial provisional year as a fraction. */
+/** True once SCALE_PX on screen is under 2 × POINTS_SCALE_M, i.e. the scale bar reads POINTS_SCALE_M or less. */
+function pointsVisible() {
+    const lat = m.getCenter().lat * Math.PI / 180
+    const metresPerPx = 40075016.686 * Math.cos(lat) / (512 * 2 ** m.getZoom())
+    return metresPerPx * SCALE_PX < 2 * POINTS_SCALE_M
+}
+const yearsSelected = () => [...state.years].reduce((n, y) => n + (COVERAGE[y] ?? 1), 0)
+
+/** Collisions per 100 million vehicle-km between two ratios along the road. */
+function rateFor(count: number, from: number, to: number): number {
+    const exposure = vehicleKm(from, to) * yearsSelected()
+    return exposure > 0 ? count / exposure * 1e8 : 0
+}
+
+/** Mean daily traffic between two ratios along the road. */
+const trafficFor = (from: number, to: number) =>
+    Math.round(vehicleKm(from, to) / 365 / ((to - from) * LENGTH_KM || 1))
+
+function nearestPlace(p: [number, number]): string {
+    let best = PLACES[0][0], bestD = Infinity
+    for (const [name, lon, lat] of PLACES) {
+        const d = haversine(p, [lon, lat])
+        if (d < bestD) { bestD = d; best = name }
+    }
+    return best
+}
+
+const isShown = (c: Collision) => state.severities.has(c.severity) && state.years.has(c.year)
+
+const formatKm = (km: number) => km < 1 ? `${Math.round(km * 1000)} m` : `${km} km`
+
+// ─── Mount ─────────────────────────────────────────────────────────────────
+
+const container = document.getElementById("map") as HTMLDivElement
+const { map, rvg } = MapAdapter.create(container, "a9-", { center: [-3.9, 57.3], zoom: 6, minZoom: 5 })
+const m = map.map!
+
+/** Metres per screen pixel at the map's current zoom (at latitude 57°). */
+const metresPerPx = () => 40075016 * Math.cos(57 * Math.PI / 180) / (512 * 2 ** m.getZoom())
+
+const lons = ROUTE.map(p => p[0]), lats = ROUTE.map(p => p[1])
+const bounds: [[number, number], [number, number]] =
+    [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]]
+const panelWidth = () => window.innerWidth > 800 ? 380 : 0
+if (!location.hash) m.fitBounds(bounds, { padding: { top: 40, bottom: 120, left: panelWidth() + 140, right: 60 }, duration: 0 })
+
+// ─── SVG layers: route, bars, labels, dots (last = on top) ─────────────────
+
+const canvas    = rvg.canvas
+const routeLayer = canvas.layer("route-")
+const routeLine = routeLayer.visuals.polyline("line")
+
+// Zones: a circle and a count per place where collisions gather.
+interface Zone { lon: number, lat: number, radiusM: number, count: number, members: Collision[] }
+let zones: Zone[] = []
+const zoneLayer   = canvas.layer("zones-")
+const zoneCircles = COLLISIONS.map((_, i) => {
+    const circle = zoneLayer.visuals.circle("zone")
+    const el = Svg.get(circle)
+    el.style.pointerEvents = "all"
+    // Hover shows the zone in the dock; click keeps it there.
+    el.addEventListener("mouseenter", () => { if (!dockPinned) showZoneDock(i, false) })
+    el.addEventListener("mouseleave", () => { if (!dockPinned && dockZone === i) closeDock() })
+    el.addEventListener("click", () => showZoneDock(i, true))
+    return circle
+})
+const zoneLabels  = COLLISIONS.map(() => zoneLayer.text.label("", "zone-count"))
+
+const barLayer  = canvas.layer("bars-")
+const baseline  = barLayer.visuals.polyline("baseline")
+// Never more stretches with collisions than collisions: one bar each at most.
+const bars: RvgRectangle[] = COLLISIONS.map(() => barLayer.visuals.rectangle("bar"))
+const labelLayer  = canvas.layer("labels-")
+// A count label for every bar; those that would overlap a larger one are hidden.
+const valueLabels = COLLISIONS.map(() => labelLayer.text.label("", "value"))
+
+// Dots: slight first, fatal last, so the most severe are drawn on top.
+// Towns along the A9 (TOWNS), right of the road
+// (the bars are on the left), largest first so they win when labels overlap.
+const townLayer  = canvas.layer("towns-")
+const townOrder  = TOWNS.map((_, i) => i).sort((a, b) => (TOWNS[b].sort ?? 0) - (TOWNS[a].sort ?? 0))
+const townDots   = TOWNS.map(() => townLayer.visuals.circle("town-dot"))
+const townLabels = TOWNS.map(t => townLayer.text.label(t.name, "town"))
+
+const dotLayer = canvas.layer("dots-")
+const dotOrder = COLLISIONS.map((_, i) => i).sort((a, b) => COLLISIONS[b].severity - COLLISIONS[a].severity)
+const dots: RvgCircle[] = []
+for (const i of dotOrder) {
+    const c = COLLISIONS[i]
+    const dot = dotLayer.visuals.circle("dot")
+    const el = Svg.get(dot)
+    el.style.fill   = SEVERITY[c.severity - 1].color
+    el.style.stroke = SEVERITY[c.severity - 1].edge
+    el.style.pointerEvents = "all"
+    el.addEventListener("click", () => showDock(c))
+    dots[i] = dot
+}
+
+// ─── Hover on bars ─────────────────────────────────────────────────────────
+
+const tooltip = document.getElementById("tooltip") as HTMLDivElement
+let hovered = -1
+
+bars.forEach((bar, i) => {
+    const el = Svg.get(bar)
+    el.style.pointerEvents = "all"
+    el.addEventListener("mouseenter", () => setHovered(i))
+    el.addEventListener("mousemove", e => {
+        tooltip.style.left = `${e.clientX + 14}px`
+        tooltip.style.top  = `${e.clientY + 14}px`
+    })
+    el.addEventListener("mouseleave", () => setHovered(-1))
+})
+
+let highlighted: number[] = []
+function setHovered(i: number) {
+    if (hovered >= 0) bars[hovered].applyStyleDirective("@class-remove hover")
+    for (const k of highlighted) dots[k].applyStyleDirective("@class-remove hl")
+    highlighted = []
+    hovered = i
+    if (i < 0 || i >= bins.length) { tooltip.hidden = true; return }
+
+    bars[i].applyStyleDirective("@class hover")
+    const b = bins[i]
+    tooltip.innerHTML =
+        `<strong>${b.total} collision${b.total === 1 ? "" : "s"}</strong> in ${formatKm(state.binKm)} ` +
+        `near ${nearestPlace(routeAt((b.from + b.to) / 2))}<br>` +
+        SEVERITY.map((s, k) => `<span class="swatch" style="background:${s.color}"></span>${b.counts[k]} ${s.name.toLowerCase()}`).join(" · ") +
+        `<br>${b.rate.toFixed(1)} per 100M vehicle-km · ${trafficFor(b.from, b.to).toLocaleString()} vehicles/day`
+    tooltip.hidden = false
+    COLLISIONS.forEach((c, k) => {
+        if (isShown(c) && c.pos >= b.from && c.pos < b.to) { dots[k].applyStyleDirective("@class hl"); highlighted.push(k) }
+    })
+}
+
+// ─── Draw on every map frame ───────────────────────────────────────────────
+
+/**
+ * Removes the loops a parallel line makes on the inside of tight bends (e.g.
+ * the roundabout at Nigg): where the line crosses itself, the part between
+ * the two crossing segments is cut out and the line continues from the
+ * crossing point. Looks WINDOW segments ahead.
+ */
+function untangle(pts: { x: number, y: number }[], window = 200): { x: number, y: number }[] {
+    if (pts.length < 4) return pts
+    const out = [pts[0]]
+    let i = 0
+    while (i < pts.length - 1) {
+        const a = out[out.length - 1], b = pts[i + 1]
+        let found = false
+        // Furthest crossing first, so nested loops are cut in one go.
+        for (let j = Math.min(pts.length - 2, i + window); j >= i + 2; j--) {
+            const c = pts[j], d = pts[j + 1]
+            const den = (b.x - a.x) * (d.y - c.y) - (b.y - a.y) * (d.x - c.x)
+            if (den === 0) continue
+            const t = ((c.x - a.x) * (d.y - c.y) - (c.y - a.y) * (d.x - c.x)) / den
+            const u = ((c.x - a.x) * (b.y - a.y) - (c.y - a.y) * (b.x - a.x)) / den
+            if (t > 0 && t < 1 && u > 0 && u < 1) {
+                out.push({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) })
+                i = j          // continue along segment j from the crossing
+                found = true
+                break
+            }
+        }
+        if (!found) { out.push(b); i++ }
+    }
+    return out
+}
+
+/** Stretch length for the current zoom and bar measure. */
+function pickStretchKm(): number {
+    const target = BAR_TARGET_PX * metresPerPx() / 1000
+    const km = STRETCHES_KM.reduce((best, s) =>
+        Math.abs(Math.log(s / target)) < Math.abs(Math.log(best / target)) ? s : best)
+    return state.metric === "rate" ? Math.max(km, RATE_MIN_KM) : km
+}
+
+map.onRender(() => {
+    // Stretch length for this zoom: rebin when it changes.
+    const wanted = pickStretchKm()
+    if (wanted !== state.binKm) { state.binKm = wanted; rebin() }
+
+    const mpp   = metresPerPx()
+    const frame = container.getBoundingClientRect()
+    const near  = (p: { x: number, y: number }, margin: number) =>
+        p.x > -margin && p.y > -margin && p.x < frame.width + margin && p.y < frame.height + margin
+
+    const screen = ROUTE.map(p => m.project(p))
+    Polylines.copy(screen, routeLine)
+
+    // Zone circles: their radius in metres, at least 14 px.
+    const zoneTops: { x: number, y: number }[] = []
+    zoneCircles.forEach((circle, i) => {
+        const z = zones[i]
+        const p = z && m.project([z.lon, z.lat])
+        const r = z ? ZONE_PX * Math.sqrt(z.count) : 0   // circle area ∝ number of collisions
+        const show = layers.zones && !!z && near(p, r)
+        circle.mounted.value = show
+        if (!show) return
+        Circles.circleAt(p, r, circle)
+        zoneTops[i] = { x: p.x, y: p.y - r - 9 }
+    })
+    // Direction guide: the road on screen, simplified and smoothed but never
+    // more than ROAD_TOLERANCE px from it, so small wiggles don't scatter the bars.
+    const guide  = Polylines.smooth(Polylines.simplify(screen, ROAD_TOLERANCE), GUIDE_SMOOTHING)
+    const offset = Math.min(OFFSET_MAX_PX, Math.max(OFFSET_MIN_PX, OFFSET_M / mpp))
+    // The line the bars stand on: parallel to the guide, without self-crossings.
+    const line = untangle([...Polylines.parallel(guide, offset, LEFT)].map(v => ({ x: v.x, y: v.y })))
+    Polylines.copy(line, baseline)
+    baseline.mounted.value = layers.bars
+
+    const width  = Math.max(1.5, state.binKm * 1000 / mpp - BAR_GAP)
+    const maxBar = Math.min(170, Math.max(70, 70 + 15 * (m.getZoom() - 6)))   // grows with zoom
+
+    const tops: { x: number, y: number }[] = []
+    bars.forEach((bar, i) => {
+        const b = bins[i]
+        const road = b && m.project(routeAt((b.from + b.to) / 2))
+        const show = layers.bars && !!b && near(road, maxBar + offset)
+        bar.mounted.value = show
+        if (!show) return
+        // Beside the road on the guide, then onto the untangled line.
+        const beside = Polylines.pointBeside(guide, Polylines.closestPosition(guide, road), offset, LEFT)
+        const r    = Polylines.closestPosition(line, beside)
+        const foot = Polylines.pointAt(line, r)
+        const dir  = Polylines.directionAt(line, r)
+        Bars.fromPin({ x: foot.x, y: foot.y, dx: dir.x, dy: dir.y }, width, (barValue(b) / maxValue) * maxBar, LEFT, bar)
+        // 12 px beyond the middle of the bar's top side, for the value labels.
+        const top = Segments.midPoint(Rectangles.topSide(bar))
+        const bottom = Segments.midPoint(Rectangles.bottomSide(bar))
+        const k = 12 / (Math.hypot(top.x - bottom.x, top.y - bottom.y) || 1)
+        tops[i] = { x: top.x + (top.x - bottom.x) * k, y: top.y + (top.y - bottom.y) * k }
+    })
+
+    // Count labels, largest bars first; skip a label that would overlap one
+    // already placed (boxes of about 7 px per digit by 14 px).
+    const placed: { x: number, y: number, w: number }[] = []
+    const free = (t: { x: number, y: number }, w: number) =>
+        !placed.some(q => Math.abs(q.x - t.x) < (q.w + w) / 2 && Math.abs(q.y - t.y) < 14)
+    // Zone counts first (largest zones first: zones are found in that order).
+    zoneLabels.forEach((label, i) => {
+        const t = zoneTops[i], w = 7 * label.value.length + 6
+        label.mounted.value = !!t && free(t, w)
+        if (!label.mounted.value) return
+        placed.push({ ...t, w })
+        Vectors.copy(t, label)
+    })
+    // Towns next, largest first: label starts 8 px right of the town.
+    for (const i of townOrder) {
+        const t = TOWNS[i]
+        const p = m.project([t.lon, t.lat])
+        const label = townLabels[i]
+        const w = 6.2 * label.value.length
+        const at = { x: p.x + 8, y: p.y }
+        const show = near(p, 0) && free({ x: at.x + w / 2, y: at.y }, w)
+        townDots[i].mounted.value = near(p, 5)
+        label.mounted.value = show
+        if (townDots[i].mounted.value) Circles.circleAt(p, 3, townDots[i])
+        if (!show) continue
+        placed.push({ x: at.x + w / 2, y: at.y, w })
+        Vectors.copy(at, label)
+    }
+    const order = bins.map((_, i) => i).sort((a, b) => barValue(bins[b]) - barValue(bins[a]))
+    valueLabels.forEach(label => { label.mounted.value = false })
+    for (const i of order) {
+        const t = tops[i]
+        if (!t) continue
+        const text = formatValue(barValue(bins[i]))
+        const w = 7 * text.length + 6
+        if (!free(t, w)) continue
+        placed.push({ ...t, w })
+        valueLabels[i].value = text
+        valueLabels[i].mounted.value = true
+        Vectors.copy(t, valueLabels[i])
+    }
+
+    // Dots on top, a little larger as you zoom in.
+    const pointsOn = pointsVisible()
+    const radius = Math.min(7, Math.max(2.5, 2 + (m.getZoom() - 6) * 0.8))
+    COLLISIONS.forEach((c, i) => {
+        const p = m.project([c.lon, c.lat])
+        const show = layers.points && pointsOn && isShown(c) && near(p, 10)
+        dots[i].mounted.value = show
+        if (show) Circles.circleAt(p, radius, dots[i])
+    })
+})
+
+// ─── Binning ───────────────────────────────────────────────────────────────
+
+function rebin() {
+    const n = Math.max(1, Math.round(LENGTH_KM / state.binKm))
+    const byIndex = new Map<number, Bin>()
+    for (const c of COLLISIONS) {
+        if (!isShown(c)) continue
+        const k = Math.min(n - 1, Math.floor(c.pos * n))
+        let b = byIndex.get(k)
+        if (!b) { b = { from: k / n, to: (k + 1) / n, counts: [0, 0, 0], total: 0, rate: 0 }; byIndex.set(k, b) }
+        b.counts[c.severity - 1]++
+        b.total++
+    }
+    bins = [...byIndex.values()]
+    for (const b of bins) b.rate = rateFor(b.total, b.from, b.to)
+    maxValue = Math.max(state.metric === "count" ? 1 : 0.1, ...bins.map(barValue))
+
+    document.getElementById("scale-note")!.textContent =
+        `Stretch length ${formatKm(state.binKm)} (changes with zoom). Tallest bar: ` +
+        (state.metric === "count"
+            ? `${maxValue} collision${maxValue === 1 ? "" : "s"}.`
+            : `${formatValue(maxValue)} collisions per 100 million vehicle-km.`) +
+        (pointsVisible() ? "" : ` Collision points appear when the scale bar reads ${POINTS_SCALE_M} m.`)
+    setHovered(-1)
+}
+
+/**
+ * Zones: repeatedly take the collision with the most others within
+ * ZONE_RADIUS_M; if that is at least ZONE_MIN, they form a zone (circle around
+ * their mean position) and are set aside.
+ */
+function findZones(): Zone[] {
+    const kx = 111320 * Math.cos(57 * Math.PI / 180), ky = 110540   // metres per degree
+    let left = COLLISIONS.filter(isShown).map(c => ({ c, x: c.lon * kx, y: c.lat * ky }))
+    const result: Zone[] = []
+    for (;;) {
+        let best: typeof left = []
+        for (const a of left) {
+            const around = left.filter(b => Math.hypot(a.x - b.x, a.y - b.y) <= ZONE_RADIUS_M)
+            if (around.length > best.length) best = around
+        }
+        if (best.length < ZONE_MIN) return result
+        const x = best.reduce((s, p) => s + p.x, 0) / best.length
+        const y = best.reduce((s, p) => s + p.y, 0) / best.length
+        const radiusM = Math.max(250, ...best.map(p => Math.hypot(p.x - x, p.y - y))) + 120
+        result.push({ lon: x / kx, lat: y / ky, radiusM, count: best.length, members: best.map(p => p.c) })
+        left = left.filter(p => !best.includes(p))
+    }
+}
+
+/** Share (0–1) of collisions matching `test` among those where the field is recorded. */
+function share(list: Collision[], known: (c: Collision) => boolean, test: (c: Collision) => boolean) {
+    const k = list.filter(known)
+    return { n: k.length, p: k.length ? k.filter(test).length / k.length : 0 }
+}
+
+/** Factors compared between a zone and the whole A9 ("what stands out"). */
+const FACTORS: { name: string, known: (c: Collision) => boolean, test: (c: Collision) => boolean }[] = [
+    { name: "In darkness",          known: c => c.light > 0,                    test: c => c.light >= 4 },
+    { name: "Wet, icy or snowy road", known: c => c.surface > 0,               test: c => c.surface >= 2 },
+    { name: "Rain, snow, fog or wind", known: c => c.weather >= 1 && c.weather <= 8, test: c => c.weather >= 2 && c.weather <= 7 },
+    { name: "At or near a junction", known: c => c.junction >= 0,               test: c => c.junction > 0 },
+    { name: "70 mph limit",         known: c => c.speedLimit > 0,               test: c => c.speedLimit === 70 },
+    { name: "Single carriageway",   known: c => c.roadType > 0 && c.roadType !== 9, test: c => c.roadType === 6 },
+    { name: "At the weekend",       known: c => c.day > 0,                      test: c => c.day === 1 || c.day === 7 },
+    { name: "Two or more vehicles", known: c => c.vehicles > 0,                 test: c => c.vehicles >= 2 },
+    { name: "Fatal or serious",     known: () => true,                          test: c => c.severity <= 2 },
+]
+
+function refresh() {
+    rebin()
+    const a9Rate = rateFor(COLLISIONS.filter(isShown).length, 0, 1)
+    document.getElementById("metric-note")!.textContent = state.metric === "rate"
+        ? `Rate = collisions ÷ traffic (DfT average daily flow) × length × years. A9 average: ${a9Rate.toFixed(1)} per 100 million vehicle-km.`
+        : `A9 average: ${a9Rate.toFixed(1)} collisions per 100 million vehicle-km.`
+    if (dockZone >= 0) closeDock()
+    zones = findZones()
+    zoneLabels.forEach((label, i) => { label.value = zones[i] ? String(zones[i].count) : "" })
+    document.getElementById("zone-note")!.textContent = zones.length
+        ? `${zones.length} zone${zones.length === 1 ? "" : "s"} with ${ZONE_MIN} or more collisions within ${ZONE_RADIUS_M} m.`
+        : `No place has ${ZONE_MIN} or more collisions within ${ZONE_RADIUS_M} m.`
+    const shown = COLLISIONS.filter(isShown)
+    const bySeverity = SEVERITY.map(s => shown.filter(c => c.severity === s.code).length)
+    document.getElementById("stats")!.innerHTML =
+        `<div><b>${shown.length}</b> collisions</div>` +
+        SEVERITY.map((s, k) => `<div><b style="color:${s.ink}">${bySeverity[k]}</b> ${s.name.toLowerCase()}</div>`).join("")
+    updateInView()
+    m.triggerRepaint()
+}
+
+// ─── Sidebar: collisions in the current view ───────────────────────────────
+
+const inView = document.getElementById("in-view")!
+function updateInView() {
+    if (m.getZoom() < IN_VIEW_ZOOM) {
+        inView.innerHTML = `<p class="note">Zoom in to see the collisions in view.</p>`
+        return
+    }
+    const b = m.getBounds()
+    const list = COLLISIONS.filter(c => isShown(c) && b.contains([c.lon, c.lat]))
+    const n = list.length
+    const sev = SEVERITY.map(s => ({ ...s, count: list.filter(c => c.severity === s.code).length }))
+    const perYear = YEARS.map(y => ({ y, count: list.filter(c => c.year === y).length }))
+    const maxYear = Math.max(1, ...perYear.map(p => p.count))
+    inView.innerHTML =
+        `<div class="in-view-total"><b>${n}</b> collision${n === 1 ? "" : "s"} in view</div>` +
+        `<div class="stack">` +
+        sev.map(s => s.count ? `<span style="flex:${s.count};background:${s.color}" title="${s.count} ${s.name.toLowerCase()}"></span>` : "").join("") +
+        `</div>` +
+        `<div class="stack-legend">` + sev.map(s => `<span><span class="swatch" style="background:${s.color}"></span>${s.count} ${s.name.toLowerCase()}</span>`).join("") + `</div>` +
+        `<div class="years">` +
+        perYear.map(p => `<div class="year"><span class="count">${p.count || ""}</span>` +
+            `<span class="col" style="height:${(p.count / maxYear) * 48}px"></span><span class="label">${String(p.y).slice(2)}</span></div>`).join("") +
+        `</div>`
+}
+m.on("moveend", updateInView)
+
+// ─── Docked collision details ──────────────────────────────────────────────
+
+const dock = document.getElementById("dock")!
+let docked: number = -1       // collision shown in the dock
+let dockZone: number = -1     // zone shown in the dock
+let dockPinned = false        // false while only hovering a zone
+
+function closeDock() {
+    dock.hidden = true
+    if (docked >= 0) dots[docked].applyStyleDirective("@class-remove selected")
+    if (dockZone >= 0) zoneCircles[dockZone].applyStyleDirective("@class-remove zone-hot")
+    docked = dockZone = -1
+    dockPinned = false
+}
+
+function openDock(html: string, fg: string) {
+    dock.innerHTML = `<button class="close" aria-label="Close" style="color:${fg}">×</button>` + html
+    dock.hidden = false
+    dock.querySelector(".close")!.addEventListener("click", closeDock)
+}
+
+function showDock(c: Collision) {
+    closeDock()
+    dockPinned = true
+    docked = COLLISIONS.indexOf(c)
+    dots[docked].applyStyleDirective("@class selected")
+
+    const sev  = SEVERITY[c.severity - 1]
+    const code = (field: keyof typeof CODES, v: number) => CODES[field][v]
+    const time = (() => {
+        const f = Number(c.time)
+        if (!isFinite(f)) return c.time
+        const mins = Math.round(f * 24 * 60)
+        return `${String(Math.floor(mins / 60) % 24).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`
+    })()
+    const rows: [string, string | undefined][] = [
+        ["Date", `${code("day", c.day) ?? ""} ${c.date}`],
+        ["Time", time],
+        ["Vehicles", String(c.vehicles)],
+        ["Casualties", String(c.casualties)],
+        ["Speed limit", c.speedLimit > 0 ? `${c.speedLimit} mph` : undefined],
+        ["Road type", code("roadType", c.roadType)],
+        ["Junction", code("junction", c.junction)],
+        ["Light", code("light", c.light)],
+        ["Weather", code("weather", c.weather)],
+        ["Road surface", code("surface", c.surface)],
+        ["Special conditions", code("special", c.special)],
+        ["Hazards", code("hazards", c.hazards)],
+        ["Area", code("urban", c.urban)],
+        ["Police attended", code("police", c.police)],
+        ["Near", nearestPlace([c.lon, c.lat])],
+        ["Reference", c.id],
+    ]
+    openDock(
+        `<div class="dock-severity" style="background:${sev.color};color:${sev.text}">${sev.name} collision</div>` +
+        `<table>${rows.filter(([, v]) => v).map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join("")}</table>` +
+        `<p class="note">Source: DfT STATS19.</p>`, sev.text)
+}
+
+/** The dock for a zone: severity of each incident and the casualties. */
+function showZoneDock(i: number, pin: boolean) {
+    const z = zones[i]
+    if (!z) return
+    closeDock()
+    dockZone = i
+    dockPinned = pin
+    zoneCircles[i].applyStyleDirective("@class zone-hot")
+
+    const list = [...z.members].sort((a, b) => a.severity - b.severity || b.date.split("/").reverse().join("").localeCompare(a.date.split("/").reverse().join("")))
+    const per = SEVERITY.map(s => {
+        const of = list.filter(c => c.severity === s.code)
+        return { ...s, count: of.length, casualties: of.reduce((n, c) => n + c.casualties, 0) }
+    })
+    const casualties = list.reduce((n, c) => n + c.casualties, 0)
+    const vehicles   = list.reduce((n, c) => n + c.vehicles, 0)
+    const worst = SEVERITY[list[0].severity - 1]
+    // Rate over the road length the zone covers (spread of its members, at least 1 km).
+    const ps = list.map(c => c.pos).sort((a, b) => a - b)
+    const half = Math.max(0.5 / LENGTH_KM, (ps[ps.length - 1] - ps[0]) / 2 + 0.1 / LENGTH_KM)
+    const mid = (ps[0] + ps[ps.length - 1]) / 2
+    const zRate  = rateFor(list.length, Math.max(0, mid - half), Math.min(1, mid + half))
+    const a9Rate = rateFor(COLLISIONS.filter(isShown).length, 0, 1)
+    const all = COLLISIONS.filter(isShown)
+    const factors = FACTORS.map(f => ({ name: f.name, zone: share(list, f.known, f.test), a9: share(all, f.known, f.test) }))
+        .filter(f => f.zone.n >= 3)
+        .map(f => ({ ...f, diff: f.zone.p - f.a9.p }))
+        .sort((a, b) => b.diff - a.diff)
+    const pct = (p: number) => `${Math.round(p * 100)}%`
+
+    openDock(
+        `<div class="dock-severity" style="background:${worst.color};color:${worst.text}">Hotspot near ${nearestPlace([z.lon, z.lat])}</div>` +
+        `<div class="zone-summary">` +
+        `<div class="zone-figures"><div><b>${z.count}</b>collisions</div><div><b>${casualties}</b>casualties</div><div><b>${vehicles}</b>vehicles</div></div>` +
+        `<div class="zone-rate"><b>${zRate.toFixed(1)}</b> collisions per 100M vehicle-km ` +
+        `<span class="${zRate > a9Rate * 1.5 ? "hi" : ""}">(${(zRate / a9Rate).toFixed(1)}× the A9 average of ${a9Rate.toFixed(1)})</span><br>` +
+        `<span class="note">Traffic ${trafficFor(Math.max(0, mid - half), Math.min(1, mid + half)).toLocaleString()} vehicles/day</span></div>` +
+        `<h3>What stands out</h3>` +
+        `<div class="factors">` + factors.map(f =>
+            `<div class="factor${f.diff >= 0.15 ? " out" : ""}"><span class="f-name">${f.name}</span>` +
+            `<span class="f-bars"><span class="f-zone" style="width:${f.zone.p * 100}%"></span><span class="f-a9" style="width:${f.a9.p * 100}%"></span></span>` +
+            `<span class="f-val">${pct(f.zone.p)} <small>vs ${pct(f.a9.p)}</small></span></div>`).join("") +
+        `</div><p class="note">Dark bar: this zone. Light bar: whole A9. Highlighted: 15 points or more above the A9.</p>` +
+        `<h3>Severity</h3>` +
+        per.map(s => `<div class="sev-row"><span class="swatch" style="background:${s.color}"></span>` +
+            `<span class="sev-name">${s.name}</span><b>${s.count}</b>` +
+            `<span class="sev-cas">${s.casualties} casualt${s.casualties === 1 ? "y" : "ies"}</span></div>`).join("") +
+        `<h3>Casualties by severity</h3>` +
+        `<div class="stack">` + per.map(s => s.casualties ? `<span style="flex:${s.casualties};background:${s.color}" title="${s.casualties}"></span>` : "").join("") + `</div>` +
+        `<h3>Incidents</h3>` +
+        `<table class="incidents">` +
+        list.map(c => `<tr data-id="${c.id}"><td><span class="swatch" style="background:${SEVERITY[c.severity - 1].color}"></span>${SEVERITY[c.severity - 1].name}</td>` +
+            `<td>${c.date}</td><td>${c.casualties} cas.</td></tr>`).join("") +
+        `</table>` +
+        `<p class="note">Within about ${Math.round(z.radiusM / 10) * 10} m. ${pin ? "Click an incident for details." : "Click the zone to keep this open."}</p>` +
+        `</div>`, worst.text)
+    dock.querySelectorAll<HTMLTableRowElement>(".incidents tr").forEach(row =>
+        row.addEventListener("click", () => {
+            const c = COLLISIONS.find(c => c.id === row.dataset.id)
+            if (c) showDock(c)
+        }))
+}
+
+// ─── Panel controls ────────────────────────────────────────────────────────
+
+/** A slider switch with an optional colour swatch. */
+function checkbox(parent: HTMLElement, label: string, color: string | null, onChange: (on: boolean) => void, rebinAfter = true) {
+    const el = document.createElement("label")
+    el.className = "switch"
+    el.innerHTML = `<input type="checkbox" role="switch" checked><span class="track" aria-hidden="true"></span>` +
+        (color ? `<span class="swatch" style="background:${color}"></span>` : "") + label
+    el.querySelector("input")!.addEventListener("change", e => {
+        onChange((e.target as HTMLInputElement).checked)
+        if (rebinAfter) refresh(); else m.triggerRepaint()
+    })
+    parent.appendChild(el)
+    return el.querySelector("input")!
+}
+
+const layerSwitches = document.getElementById("layer-switches")!
+checkbox(layerSwitches, "Collision points", null, on => { layers.points = on }, false)
+checkbox(layerSwitches, "Histogram",        null, on => { layers.bars = on }, false)
+checkbox(layerSwitches, "Hotspot zones",    null, on => { layers.zones = on; if (!on && dockZone >= 0) closeDock() }, false)
+
+const severityFilters = document.getElementById("severity-filters")!
+for (const s of SEVERITY)
+    checkbox(severityFilters, s.name, s.color, on => { on ? state.severities.add(s.code) : state.severities.delete(s.code) })
+
+const yearFilters = document.getElementById("year-filters")!
+const yearInputs = YEARS.map(y =>
+    checkbox(yearFilters, y === PROVISIONAL_YEAR ? `${y} (Jan–Nov)` : String(y), null, on => { on ? state.years.add(y) : state.years.delete(y); syncSlider() }))
+
+// ─── Year slider and play ──────────────────────────────────────────────────
+// Slider position 0 = all years, 1… = one year at a time.
+
+const yearSlider = document.getElementById("year-slider") as HTMLInputElement
+const yearValue  = document.getElementById("year-value")!
+const playButton = document.getElementById("year-play") as HTMLButtonElement
+yearSlider.max = String(YEARS.length)
+
+function setYears(years: number[]) {
+    state.years = new Set(years)
+    yearInputs.forEach((input, k) => { input.checked = state.years.has(YEARS[k]) })
+    syncSlider()
+    refresh()
+}
+function syncSlider() {
+    const one = state.years.size === 1 ? YEARS.indexOf([...state.years][0]) + 1 : 0
+    yearSlider.value = String(one)
+    yearValue.textContent = one ? String(YEARS[one - 1]) + (YEARS[one - 1] === PROVISIONAL_YEAR ? ` ${PROVISIONAL_LABEL}` : "")
+        : state.years.size === YEARS.length ? "All years" : `${state.years.size} years`
+}
+yearSlider.addEventListener("input", () => {
+    stopPlay()
+    const k = Number(yearSlider.value)
+    setYears(k ? [YEARS[k - 1]] : YEARS)
+})
+
+let playTimer = 0
+function stopPlay() {
+    if (playTimer) clearInterval(playTimer)
+    playTimer = 0
+    playButton.textContent = "▶ Play"
+}
+playButton.addEventListener("click", () => {
+    if (playTimer) { stopPlay(); return }
+    let k = 0
+    playButton.textContent = "■ Stop"
+    const step = () => {
+        if (k >= YEARS.length) { stopPlay(); setYears(YEARS); return }
+        setYears([YEARS[k++]])
+    }
+    step()
+    playTimer = setInterval(step, 1600)
+})
+syncSlider()
+
+// ─── Bar height: collisions or rate ────────────────────────────────────────
+
+document.querySelectorAll<HTMLButtonElement>("#metric button").forEach(button =>
+    button.addEventListener("click", () => {
+        state.metric = button.dataset.metric as "count" | "rate"
+        document.querySelectorAll("#metric button").forEach(b => b.setAttribute("aria-pressed", String(b === button)))
+        state.binKm = pickStretchKm()
+        refresh()
+    }))
+
+// ─── Scale bar (km) ──────────────────────────────────────────────────────
+
+m.addControl(new maplibregl.ScaleControl({ maxWidth: SCALE_PX, unit: "metric" }), "bottom-right")
+m.on("zoomend", () => rebin())
+
+refresh()

@@ -1,0 +1,396 @@
+/* ── Page ───────────────────────────────────────────────────────────────── */
+
+/* Aptos everywhere: installed with Microsoft 365 / Windows 11. Other devices
+   fall back to Segoe UI or the system font. */
+:root { --font: Aptos, "Aptos Display", "Segoe UI", system-ui, sans-serif; }
+select, input, button, #tooltip, .maplibregl-popup-content, .maplibregl-ctrl, svg text {
+    font-family: var(--font) !important;
+}
+
+html, body {
+    margin: 0;
+    height: 100%;
+    font-family: var(--font);
+    color: #1f2937;
+}
+
+#map {
+    position: fixed;
+    inset: 0;
+}
+
+/* ── Side panel ─────────────────────────────────────────────────────────── */
+
+#panel {
+    position: fixed;
+    top: 16px;
+    left: 16px;
+    bottom: 40px;
+    width: 340px;
+    overflow-y: auto;
+    z-index: 10;
+    padding: 20px 22px;
+    box-sizing: border-box;
+    background: rgba(255, 255, 255, 0.94);
+    border-radius: 10px;
+    box-shadow: 0 4px 24px rgba(0, 0, 0, 0.15);
+    font-size: 14px;
+    line-height: 1.45;
+}
+
+#panel h1 {
+    margin: 0 0 8px;
+    font-size: 20px;
+    white-space: nowrap;
+}
+
+#panel h2 {
+    margin: 18px 0 6px;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #6b7280;
+}
+
+.lede { margin: 0; }
+
+.stats {
+    display: grid;
+    grid-template-columns: repeat(4, auto);
+    gap: 4px 12px;
+    margin-top: 14px;
+    font-size: 13px;
+}
+.stats b { display: block; font-size: 20px; }
+
+.filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+}
+.filters label { cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+
+.swatch {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    margin-right: 2px;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);   /* keeps the light beige visible */
+}
+
+select { font: inherit; padding: 2px 4px; }
+
+.note { color: #6b7280; font-size: 12.5px; }
+
+footer {
+    margin-top: 16px;
+    padding-top: 10px;
+    border-top: 1px solid #e5e7eb;
+    font-size: 11.5px;
+    color: #6b7280;
+}
+footer a, .note a { color: inherit; }
+
+@media (max-width: 800px) {
+    #panel { top: auto; right: 16px; width: auto; max-height: 40vh; }
+}
+
+/* ── Tooltip ────────────────────────────────────────────────────────────── */
+
+#tooltip {
+    position: fixed;
+    z-index: 20;
+    pointer-events: none;
+    background: #111827;
+    color: #f9fafb;
+    padding: 8px 10px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    max-width: 280px;
+}
+
+/* ── VisQuill SVG overlay (class prefix "a9-") ──────────────────────────── */
+
+.a9-glass-pane {
+    fill: transparent;
+    stroke: none;
+}
+
+/* Road and histogram share one colour class (teal, ColorBrewer BrBG):
+   the road darkest, the bars a lighter shade, the baseline lighter still. */
+.a9-route-line {
+    fill: none;
+    stroke: #01665e;
+    stroke-width: 4px;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-opacity: 0.85;
+}
+
+.a9-bars-baseline {
+    fill: none;
+    stroke: #35978f;
+    stroke-width: 1.2px;
+}
+
+.a9-bars-bar {
+    fill: #35978f;
+    fill-opacity: 0.9;
+    stroke: none;
+    cursor: pointer;
+}
+
+.a9-bars-hover {
+    fill: #003c30;
+    fill-opacity: 1;
+}
+
+.a9-labels-value {
+    font-size: 13px;
+    font-weight: 700;
+    fill: #003c30;
+    text-anchor: middle;
+    dominant-baseline: middle;
+    paint-order: stroke;
+    stroke: #ffffff;
+    stroke-width: 3px;
+}
+
+/* ── Basemap: 50 % transparent ──────────────────────────────────────────── */
+
+.maplibregl-canvas { opacity: 0.5; }
+
+/* ── Collision dots (SVG, drawn on top of the bars) ─────────────────────── */
+
+.a9-dots-dot {
+    fill-opacity: 0.3;          /* 70 % transparent */
+    stroke-width: 1px;
+    stroke-opacity: 0.8;
+    cursor: pointer;
+}
+.a9-dots-hl {
+    fill-opacity: 0.9;
+    stroke: #111827 !important;
+    stroke-width: 2px;
+    stroke-opacity: 1;
+}
+.a9-dots-selected {
+    fill-opacity: 1;
+    stroke: #111827 !important;
+    stroke-width: 3px;
+    stroke-opacity: 1;
+}
+
+/* ── In-view graphic ────────────────────────────────────────────────────── */
+
+.in-view-total b { font-size: 20px; }
+.stack {
+    display: flex;
+    height: 12px;
+    margin: 8px 0 4px;
+    border-radius: 3px;
+    overflow: hidden;
+    background: #e5e7eb;
+}
+.stack-legend { display: flex; gap: 12px; font-size: 12.5px; }
+.years {
+    display: flex;
+    align-items: flex-end;
+    gap: 6px;
+    margin-top: 10px;
+    height: 84px;
+}
+.year { display: flex; flex-direction: column; align-items: center; flex: 1; font-size: 11px; color: #6b7280; }
+.year .col { width: 100%; background: #35978f; border-radius: 2px 2px 0 0; min-height: 1px; }
+.year .count { color: #1f2937; }
+
+/* ── Docked collision details ───────────────────────────────────────────── */
+
+#dock {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    width: 300px;
+    max-height: calc(100% - 72px);
+    overflow-y: auto;
+    z-index: 15;
+    background: rgba(255, 255, 255, 0.97);
+    border-radius: 10px;
+    box-shadow: 0 4px 24px rgba(0, 0, 0, 0.18);
+    font-size: 13px;
+}
+#dock[hidden] { display: none; }
+.dock-severity {
+    padding: 12px 40px 12px 16px;
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 16px;
+    border-radius: 10px 10px 0 0;
+}
+#dock table { border-collapse: collapse; width: 100%; margin: 6px 0; }
+#dock th, #dock td { text-align: left; vertical-align: top; padding: 4px 16px; }
+#dock th { color: #6b7280; font-weight: 400; white-space: nowrap; padding-right: 4px; }
+#dock tr:nth-child(even) { background: #f9fafb; }
+#dock .note { padding: 0 16px 8px; margin: 0; }
+#dock .close {
+    position: absolute;
+    top: 8px;
+    right: 10px;
+    border: none;
+    background: none;
+    color: inherit;
+    font-size: 22px;
+    cursor: pointer;
+}
+
+/* ── Collision zones ────────────────────────────────────────────────────── */
+
+.a9-zones-zone {
+    fill: #b2182b;
+    fill-opacity: 0.12;
+    stroke: #b2182b;
+    stroke-width: 1.5px;
+    stroke-dasharray: 5 3;
+}
+.a9-zones-zone-count {
+    font-size: 13px;
+    font-weight: 700;
+    fill: #67001f;
+    text-anchor: middle;
+    dominant-baseline: middle;
+    paint-order: stroke;
+    stroke: #ffffff;
+    stroke-width: 3px;
+}
+
+/* ── Zone hover / dock ──────────────────────────────────────────────────── */
+
+.a9-zones-zone { cursor: pointer; }
+.a9-zones-zone-hot {
+    fill-opacity: 0.28;
+    stroke-width: 2.5px;
+    stroke-dasharray: none;
+}
+.zone-summary { padding: 4px 16px 8px; }
+.zone-summary h3 {
+    margin: 12px 0 6px;
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #6b7280;
+}
+.zone-figures { display: flex; gap: 18px; margin-top: 8px; }
+.zone-figures div { font-size: 12px; color: #6b7280; }
+.zone-figures b { display: block; font-size: 22px; color: #1f2937; }
+.sev-row { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
+.sev-name { width: 64px; }
+.sev-row b { width: 28px; }
+.sev-cas { color: #6b7280; }
+#dock table.incidents { margin: 0; }
+#dock .incidents td { padding: 3px 6px 3px 0; white-space: nowrap; }
+#dock .incidents tr { cursor: pointer; }
+#dock .incidents tr:hover { background: #eef2ff; }
+
+/* ── Towns ──────────────────────────────────────────────────────────────── */
+
+.a9-towns-town-dot {
+    fill: #111827;
+    stroke: #ffffff;
+    stroke-width: 1px;
+}
+.a9-towns-town {
+    font-size: 12px;
+    font-weight: 600;
+    fill: #111827;
+    text-anchor: start;
+    dominant-baseline: middle;
+    paint-order: stroke;
+    stroke: #ffffff;
+    stroke-width: 3px;
+}
+
+/* ── Slider switches (instead of checkboxes) ────────────────────────────── */
+
+.switch { position: relative; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.switch input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+}
+.switch .track {
+    position: relative;
+    flex: none;
+    width: 30px;
+    height: 17px;
+    border-radius: 9px;
+    background: #9ca3af;
+    transition: background 0.15s;
+}
+.switch .track::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+    transition: transform 0.15s;
+}
+.switch input:checked + .track { background: #01665e; }
+.switch input:checked + .track::after { transform: translateX(13px); }
+.switch input:focus-visible + .track { outline: 2px solid #003c30; outline-offset: 2px; }
+.switches { flex-direction: column; gap: 6px; }
+
+/* ── Bar height toggle ──────────────────────────────────────────────────── */
+
+.segmented { display: inline-flex; border: 1px solid #01665e; border-radius: 6px; overflow: hidden; }
+.segmented button {
+    font: inherit;
+    font-size: 13px;
+    padding: 4px 10px;
+    border: none;
+    background: #ffffff;
+    color: #01665e;
+    cursor: pointer;
+}
+.segmented button[aria-pressed="true"] { background: #01665e; color: #ffffff; }
+.segmented button:focus-visible { outline: 2px solid #003c30; outline-offset: -2px; }
+
+/* ── Year slider ────────────────────────────────────────────────────────── */
+
+.year-slider { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.year-slider input { flex: 1; accent-color: #01665e; }
+.year-slider button {
+    font: inherit;
+    font-size: 12.5px;
+    padding: 3px 8px;
+    border: 1px solid #01665e;
+    border-radius: 6px;
+    background: #ffffff;
+    color: #01665e;
+    cursor: pointer;
+    white-space: nowrap;
+}
+#year-value { font-size: 12.5px; min-width: 70px; max-width: 110px; line-height: 1.25; }
+
+/* ── Zone: rate and what stands out ─────────────────────────────────────── */
+
+.zone-rate { margin-top: 10px; font-size: 13px; }
+.zone-rate b { font-size: 18px; }
+.zone-rate .hi { color: #b2182b; font-weight: 700; }
+.factor { display: grid; grid-template-columns: 1fr 70px 74px; align-items: center; gap: 6px; padding: 2px 0; font-size: 12.5px; }
+.factor.out .f-name, .factor.out .f-val { font-weight: 700; color: #67001f; }
+.f-bars { display: flex; flex-direction: column; gap: 2px; }
+.f-bars span { display: block; height: 5px; border-radius: 2px; min-width: 1px; }
+.f-zone { background: #01665e; }
+.f-a9 { background: #80cdc1; }
+.f-val small { color: #6b7280; font-weight: 400; }
+
+/* ── Scale bar ──────────────────────────────────────────────────────────── */
+
+.maplibregl-ctrl-scale { border-color: #374151; color: #111827; background: rgba(255, 255, 255, 0.85); }
