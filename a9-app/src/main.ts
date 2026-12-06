@@ -324,7 +324,19 @@ const lons = ROUTE.map(p => p[0]), lats = ROUTE.map(p => p[1])
 const bounds: [[number, number], [number, number]] =
     [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]]
 const panelWidth = () => window.innerWidth > 800 ? 380 : 0
-if (!location.hash) m.fitBounds(bounds, { padding: { top: 40, bottom: 120, left: panelWidth() + 140, right: 60 }, duration: 0 })
+const startPadding = () => ({ top: 40, bottom: 120, left: panelWidth() + 140, right: 60 })
+
+// The map stays within Scotland and can't zoom out beyond the starting view
+// (the whole A9). Both are worked out again when the window is resized.
+const SCOTLAND: [[number, number], [number, number]] = [[-9.5, 54.3], [1.0, 61.2]]
+function limitView() {
+    const start = m.cameraForBounds(bounds, { padding: startPadding() })
+    if (start?.zoom !== undefined) m.setMinZoom(start.zoom)
+}
+m.setMaxBounds(SCOTLAND)
+limitView()
+window.addEventListener("resize", limitView)
+if (!location.hash) m.fitBounds(bounds, { padding: startPadding(), duration: 0 })
 
 // ─── SVG layers: route, bars, labels, dots (last = on top) ─────────────────
 
