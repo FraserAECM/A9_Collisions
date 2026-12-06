@@ -6,6 +6,10 @@ stretch or collisions per traffic. It also shows hotspot zones, a year slider
 and details of each collision. Modelled on the VisQuill
 [UK A1 gallery example](https://visquill.com/gallery/uk-a1).
 
+# Visquill
+
+Inspiration for this development is taken from the Visquill application here: https://visquill.com/gallery/uk-a1
+
 ## Run it
 
 You need [Node.js](https://nodejs.org/) 20 or later.
