@@ -1,5 +1,26 @@
 [
     {
+        "id": "luncarty-birnam",
+        "name": "Luncarty to Pass of Birnam dualling",
+        "place": "Luncarty to Birnam",
+        "status": "done",
+        "from": [-3.4672, 56.4529],
+        "to": [-3.5214, 56.5344],
+        "changeDate": "2021-08-28",
+        "changeLabel": "dual carriageway opened",
+        "summary": "9.5 km of single carriageway between Luncarty and the Pass of Birnam made dual carriageway, the first section of the Perth to Inverness dualling to open.",
+        "facts": [
+            ["Length", "9.5 km"],
+            ["Cost", "£96 million at opening; £99 million at April 2023 prices"],
+            ["Opened", "28 August 2021"]
+        ],
+        "sources": [
+            ["Transport Scotland: A9 Luncarty to Pass of Birnam", "https://www.transport.gov.scot/projects/a9-dualling-perth-to-inverness/a9-luncarty-to-pass-of-birnam/"],
+            ["Transport Scotland: Luncarty to Pass of Birnam roads to open to traffic", "https://transport.gov.scot/news/a9-dualling-luncarty-to-pass-of-birnam-project-roads-to-open-traffic"],
+            ["A9 Dualling Programme: Luncarty to Pass of Birnam", "https://a9dualling.scot/a9-dualling/sections/a9-dualling-south/luncarty-to-pass-of-birnam"]
+        ]
+    },
+    {
         "id": "birnam-tay",
         "name": "Pass of Birnam to Tay Crossing dualling",
         "place": "Dunkeld and Birnam",

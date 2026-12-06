@@ -395,31 +395,35 @@ footer a, .note a { color: inherit; }
 
 .maplibregl-ctrl-scale { border-color: #374151; color: #111827; background: rgba(255, 255, 255, 0.85); }
 
-/* ── Road changes (one purple, ColorBrewer PuOr; status by line style) ──── */
+/* ── Road changes: purple (ColorBrewer PuOr), one dashed symbol for all;
+      status by shade: dark = in place, mid = under construction, light = proposed. */
+
+:root { --rc-done: #3f007d; --rc-construction: #807dba; --rc-proposed: #bcbddc; }
 
 .a9-schemes-line-done,
 .a9-schemes-line-construction,
 .a9-schemes-line-proposed {
     fill: none;
-    stroke: #542788;
-    stroke-width: 12px;
-    stroke-opacity: 0.45;
+    stroke-width: 10px;
+    stroke-dasharray: 12 7;
+    stroke-opacity: 0.85;
     cursor: pointer;
 }
-.a9-schemes-line-construction { stroke-dasharray: 12 7; }
-.a9-schemes-line-proposed { stroke-dasharray: 0 17; stroke-linecap: round; stroke-opacity: 0.6; }
-.a9-schemes-hot { stroke-opacity: 0.85; }
+.a9-schemes-line-done         { stroke: var(--rc-done); }
+.a9-schemes-line-construction { stroke: var(--rc-construction); }
+.a9-schemes-line-proposed     { stroke: var(--rc-proposed); }
+.a9-schemes-hot { stroke-opacity: 1; stroke-width: 13px; }
 
 .a9-marks-marker-done,
 .a9-marks-marker-construction,
 .a9-marks-marker-proposed {
-    fill: #542788;
-    stroke: #ffffff;
+    stroke: #3f007d;
     stroke-width: 2px;
     cursor: pointer;
 }
-.a9-marks-marker-construction { fill: #ffffff; stroke: #542788; stroke-width: 3px; stroke-dasharray: 5 3; }
-.a9-marks-marker-proposed { fill: #ffffff; stroke: #542788; stroke-width: 3px; stroke-dasharray: 0 5; stroke-linecap: round; }
+.a9-marks-marker-done         { fill: var(--rc-done); stroke: #ffffff; }
+.a9-marks-marker-construction { fill: var(--rc-construction); }
+.a9-marks-marker-proposed     { fill: var(--rc-proposed); }
 .a9-marks-hot { stroke-width: 4px; }
 .a9-marks-label {
     font-size: 12px;
@@ -435,10 +439,10 @@ footer a, .note a { color: inherit; }
 /* Sidebar legend and list: small line samples in the same styles. */
 .scheme-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; margin-bottom: 6px; }
 .scheme-legend > span { display: inline-flex; align-items: center; gap: 5px; }
-.scheme-key { display: inline-block; flex: none; width: 24px; height: 6px; border-radius: 1px; }
-.key-done { background: rgba(84, 39, 136, 0.55); }
-.key-construction { background: repeating-linear-gradient(90deg, rgba(84, 39, 136, 0.55) 0 7px, transparent 7px 11px); }
-.key-proposed { background: radial-gradient(circle, rgba(84, 39, 136, 0.7) 2.6px, transparent 3px) 0 0 / 8px 6px repeat-x; }
+.scheme-key { display: inline-block; flex: none; width: 26px; height: 6px; --c: var(--rc-done);
+    background: repeating-linear-gradient(90deg, var(--c) 0 8px, transparent 8px 12px); }
+.key-construction { --c: var(--rc-construction); }
+.key-proposed { --c: var(--rc-proposed); }
 .scheme-item {
     display: flex;
     align-items: center;

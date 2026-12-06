@@ -269,11 +269,12 @@ interface Scheme {
     sources: [string, string][]
 }
 const STATUS = {
-    done:         { name: "In place",           line: "solid" },
-    construction: { name: "Under construction", line: "dashed" },
-    proposed:     { name: "Proposed",           line: "dotted" },
+    // All drawn as the same dashed band; the shade of purple shows the status (styles.css).
+    done:         { name: "In place" },
+    construction: { name: "Under construction" },
+    proposed:     { name: "Proposed" },
 }
-const SCHEME_COLOR   = "#542788"   // purple (ColorBrewer PuOr): apart from the teal road and red / beige / blue points
+const SCHEME_COLOR   = "#542788"   // dock header purple: apart from the teal road and red / beige / blue points
 const SCHEME_POINT_M = 500         // collisions within this distance along the road count for a junction
 
 /** Ratio along the route of the point on the road nearest a lon/lat. */
@@ -935,9 +936,10 @@ function showSchemeDock(i: number) {
         `<h3>Collisions here, ${YEARS[0]}–${YEARS[YEARS.length - 1]}</h3>` +
         `<div class="zone-figures"><div><b>${list.length}</b>collisions</div><div><b>${casualties}</b>casualties</div></div>` +
         `<div class="stack-legend">` + per.map(sv => `<span><span class="swatch" style="background:${sv.color}"></span>${sv.count} ${sv.name.toLowerCase()}</span>`).join("") + `</div>` +
+        (list.length === 0 ? `<p class="note">No collisions recorded here in this data.</p>` :
         `<div class="zone-rate"><b>${rate.toFixed(1)}</b> per 100M vehicle-km ` +
         `<span class="${rate > a9 * 1.5 && list.length >= 5 ? "hi" : ""}">(${(rate / a9).toFixed(1)}× the A9 average of ${a9.toFixed(1)})</span>` +
-        (list.length < 5 ? `<br><span class="note">Only ${list.length} collision${list.length === 1 ? "" : "s"}: too few for a reliable rate.</span>` : "") + `</div>` +
+        (list.length < 5 ? `<br><span class="note">Only ${list.length} collision${list.length === 1 ? "" : "s"}: too few for a reliable rate.</span>` : "") + `</div>`) +
         `<div class="years">` + perYear.map(p => `<div class="year"><span class="count">${p.count || ""}</span>` +
             `<span class="col" style="height:${(p.count / maxYear) * 48}px"></span><span class="label">${String(p.y).slice(2)}</span></div>`).join("") + `</div>` +
         `<p class="note">Collisions ${where}. All years; the severity filter applies. ${YEARS[YEARS.length - 1]} is provisional.</p>` +
