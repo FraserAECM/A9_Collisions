@@ -66,7 +66,14 @@ with the provisional year counted only up to its latest collision.
 
 ## Licences
 
-- VisQuill GDK: free for non-commercial use only; see its LICENSE.
+- This project's own code is under the MIT licence (see `LICENSE` in the
+  repository root). That covers only the code written for this app.
+- The app depends on the [VisQuill GDK](https://visquill.com/products/gdk)
+  (`@visquill/visquill-gdk`, installed from npm), which has its own licence:
+  **free for non-commercial use only**. It is not covered by the MIT licence.
+  Any commercial use of this app needs a commercial VisQuill licence; see the
+  GDK's LICENSE file (`node_modules/@visquill/visquill-gdk/LICENSE` after
+  `npm install`) and [visquill.com](https://visquill.com).
 - `src/map-adapter.ts` is copied from visquill-lab (MIT).
 - Data: DfT STATS19 (OGL v3.0); OS Open Roads (OGL, © Crown copyright);
   map tiles OpenFreeMap / OpenMapTiles / OpenStreetMap (ODbL).
