@@ -1,7 +1,7 @@
 # A9 Collisions
 
-An interactive map of road collisions along the A9, from Polmont to Scrabster,
-for 2021 to 2026. A bar chart stands along the road, showing collisions per
+An interactive map of road collisions along the A9 over the last 6 years (2021 - 2026 latest data).
+A bar chart stands along the road, showing collisions per
 stretch or collisions per traffic. It also shows hotspot zones, a year slider
 and details of each collision. Modelled on the VisQuill
 [UK A1 gallery example](https://visquill.com/gallery/uk-a1).
