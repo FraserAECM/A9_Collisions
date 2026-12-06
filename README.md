@@ -8,7 +8,7 @@ and details of each collision. Modelled on the VisQuill
 
 # Visquill
 
-Inspiration for this development is taken from the Visquill application here: https://visquill.com/gallery/uk-a1
+Inspiration for this development is taken from the Visquill application here: [UK A1 gallery example](https://visquill.com/gallery/uk-a1).
 
 ## Run it
 
