@@ -10,13 +10,17 @@
  * Data comes from scripts/prepare_data.py (run it after changing the GIS data).
  */
 
-import { Polylines, Bars, Circles, Rectangles, Segments, Svg, Vectors,
+import { Polylines, Bars, Circles, Offsets, Rectangles, Segments, Svg, Vectors,
          type RvgRectangle, type RvgCircle } from "@visquill/visquill-gdk"
 import * as maplibregl from "maplibre-gl"
 import { MapAdapter } from "./map-adapter"
 import routeData from "./data/route.json"
 import collisionData from "./data/collisions.json"
 import schemeData from "./data/schemes.json"
+import { createInteractiveLens, createProximityGroup, createSnapGroup,
+         type ArcAssignment, type ArcLayoutFunction, type InteractiveLens } from "./lens/data-lens"
+import type { BarPlotScheme, DataLensScheme } from "./lens/schemes"
+import type { Lens } from "./lens/lens-kit"
 import "./styles.css"
 
 // ─── Data ──────────────────────────────────────────────────────────────────
@@ -134,7 +138,8 @@ const GUIDE_SMOOTHING = 3     // smoothing passes for the direction guide
 // Zones: places with 5 or more collisions within ZONE_RADIUS_M.
 const ZONE_RADIUS_M   = 500
 const ZONE_MIN        = 5
-const ZONE_PX         = 7     // circle radius = ZONE_PX × √collisions (5 → 16 px, 20 → 31 px)
+const ZONE_PAD_PX     = 3     // hotspot outline: ZONE_PAD_PX × √collisions px around its collisions (5 → 7 px, 20 → 13 px)
+const ZONE_MIN_PAD_PX = 8
 const BAR_GAP         = 1     // px between neighbouring bars
 const LEFT            = true  // bars on the left of the direction of travel (west)
 // Stretch length follows the zoom: bars about BAR_TARGET_PX wide, rounded to
@@ -154,7 +159,7 @@ const RATE_MIN_KM     = 2
 // ─── State ─────────────────────────────────────────────────────────────────
 
 // Layers the "Layers" switches turn on and off.
-const layers = { points: true, bars: true, zones: true, schemes: true }
+const layers = { points: true, bars: true, zones: true, schemes: true, lens: true }
 
 const state = {
     severities: new Set(SEVERITY.map(s => s.code)),
@@ -358,8 +363,10 @@ const routeLine = routeLayer.visuals.polyline("line")
 interface Zone { lon: number, lat: number, radiusM: number, count: number, members: Collision[] }
 let zones: Zone[] = []
 const zoneLayer   = canvas.layer("zones-")
+// Each hotspot is an outline around its collisions (GDK convex contour), so
+// it shows the hotspot's shape along the road.
 const zoneCircles = COLLISIONS.map((_, i) => {
-    const circle = zoneLayer.visuals.circle("zone")
+    const circle = zoneLayer.visuals.polygon("zone")
     const el = Svg.get(circle)
     el.style.pointerEvents = "all"
     // Hover shows the zone in the dock; click keeps it there.
@@ -420,6 +427,97 @@ for (const i of dotOrder) {
     el.style.pointerEvents = "all"
     el.addEventListener("click", () => showDock(c))
     dots[i] = dot
+}
+
+// ─── Data lens (VisQuill blueprint, src/lens) ──────────────────────────────
+// Two lenses that share one circle: severity and year of the collisions
+// under it. Drag the handle in the middle to move it over the map; pull the
+// two apart and each becomes its own lens.
+
+const LENS_RIM_PX = 70        // collisions within this many px of the centre count
+const LENS_BAR_PX = 60        // tallest bar
+
+const lensPlot = (aspect: string, categories: { style: string, name: string }[]): BarPlotScheme => ({
+    type: "bar-plot",
+    aspect,
+    offset: 14,
+    barWidth: 16,
+    barOffset: 6,
+    baselineStyle: "baseline",
+    categories,
+    barCaptions: { style: "caption", autoFlip: true },
+    valueLabels: { style: "value", autoFlip: true, distance: 9 },
+})
+const lensBase = (variable: string, title: string, plot: BarPlotScheme, x: number, y: number): DataLensScheme => ({
+    variable,
+    rimRadius: LENS_RIM_PX,
+    radialSpan: Math.PI,
+    rimStyle: "rim",
+    innerRadius: 8,
+    outerRadius: 110,
+    initialAspect: plot.aspect,
+    location: { x, y },
+    title: { text: title, style: "title", minLength: 40, minRadius: 40 },
+    plots: [plot],
+    onCollapse: { rimRadius: 20, innerRadius: 10, outerRadius: 10 },
+})
+
+/** Splits the circle equally between the lenses of a group (a lone lens gets the top half). */
+const equalArcs: ArcLayoutFunction = (component: Lens[], arcGap = 0.05): ArcAssignment[] => {
+    if (component.length === 1) return [{ lens: component[0], radialSpan: Math.PI, anchorAngle: -Math.PI / 2 }]
+    const gapTotal = Math.PI * 2 * arcGap
+    const span = (Math.PI * 2 - gapTotal) / component.length
+    let cursor = Math.PI / 2 - span / 2 + Math.PI      // first lens centred at the top
+    return component.map(lens => {
+        const a = { lens, radialSpan: span, anchorAngle: -cursor }
+        cursor -= span + gapTotal / component.length
+        return a
+    })
+}
+
+const lensLayer = canvas.layer("lens-")
+const lensStart = () => ({ x: container.clientWidth - 260, y: container.clientHeight - 230 })
+const lenses: InteractiveLens[] = [
+    createInteractiveLens(lensLayer, lensBase("severity", "Severity",
+        lensPlot("severity", SEVERITY.map(sv => ({ style: `sev-${sv.code}`, name: sv.name }))), lensStart().x, lensStart().y), "handle"),
+    createInteractiveLens(lensLayer, lensBase("year", "Year",
+        lensPlot("year", YEARS.map(y => ({ style: "year", name: `'${String(y).slice(2)}` }))), lensStart().x, lensStart().y), "handle"),
+]
+createProximityGroup(lensLayer, lenses, { threshold: 100, arcGap: 0.05, animationDuration: 600, arcLayout: equalArcs })
+createSnapGroup(lensLayer, lenses, { snapDistance: 50, unsnapDistance: 75 })
+for (const lens of lenses) {
+    Svg.get(lens.handle).style.pointerEvents = "all"
+    map.trackHandle(lens.handle)
+}
+// Total in the middle of each lens.
+const lensTotals = lenses.map(() => lensLayer.text.label("", "total"))
+
+/** Fills the lens bars from the collisions under each lens. */
+function updateLenses() {
+    lenses.forEach((lens, k) => {
+        const visible = layers.lens
+        Svg.get(lens.handle).style.display = visible ? "" : "none"
+        lens.plots.forEach(plot => { plot.layer.mounted.value = visible })
+        lensTotals[k].mounted.value = visible
+        if (!visible) return
+        const centre = { x: lens.location.x, y: lens.location.y }
+        const under = COLLISIONS.filter(c => {
+            if (!isShown(c)) return false
+            const p = m.project([c.lon, c.lat])
+            return Math.hypot(p.x - centre.x, p.y - centre.y) <= LENS_RIM_PX
+        })
+        const counts = k === 0
+            ? SEVERITY.map(sv => under.filter(c => c.severity === sv.code).length)
+            : YEARS.map(y => under.filter(c => c.year === y).length)
+        const max = Math.max(1, ...counts)
+        lens.plots[0].bars.forEach((bar, i) => {
+            const h = counts[i] / max * LENS_BAR_PX
+            if (bar.height.value !== h) bar.height.value = h
+            if (bar.valueLabel) bar.valueLabel.value = counts[i] ? String(counts[i]) : ""
+        })
+        lensTotals[k].value = k === 0 ? `${under.length}` : ""
+        Vectors.copy(centre, lensTotals[k])
+    })
 }
 
 // ─── Hover on bars ─────────────────────────────────────────────────────────
@@ -525,17 +623,19 @@ map.onRender(() => {
         return show ? mid : null
     })
 
-    // Zone circles: their radius in metres, at least 14 px.
+    // Hotspots: a smooth outline around their collisions; more collisions, wider margin.
     const zoneTops: { x: number, y: number }[] = []
-    zoneCircles.forEach((circle, i) => {
+    zoneCircles.forEach((outline, i) => {
         const z = zones[i]
-        const p = z && m.project([z.lon, z.lat])
-        const r = z ? ZONE_PX * Math.sqrt(z.count) : 0   // circle area ∝ number of collisions
-        const show = layers.zones && !!z && near(p, r)
-        circle.mounted.value = show
+        const pad = z ? Math.max(ZONE_MIN_PAD_PX, ZONE_PAD_PX * Math.sqrt(z.count)) : 0
+        const pts = z ? z.members.map(c => m.project([c.lon, c.lat])) : []
+        const show = layers.zones && !!z && pts.some(p => near(p, pad + 40))
+        outline.mounted.value = show
         if (!show) return
-        Circles.circleAt(p, r, circle)
-        zoneTops[i] = { x: p.x, y: p.y - r - 9 }
+        Offsets.convexContour(pts.map(p => ({ x: p.x, y: p.y })), pad, 4, outline)
+        let top = { x: 0, y: Infinity }
+        for (const v of outline) if (v.y < top.y) top = { x: v.x, y: v.y }
+        zoneTops[i] = { x: top.x, y: top.y - 9 }
     })
     // Direction guide: the road on screen, simplified and smoothed but never
     // more than ROAD_TOLERANCE px from it, so small wiggles don't scatter the bars.
@@ -630,6 +730,7 @@ map.onRender(() => {
         dots[i].mounted.value = show
         if (show) Circles.circleAt(p, radius, dots[i])
     })
+    updateLenses()
 })
 
 // ─── Binning ───────────────────────────────────────────────────────────────
@@ -991,6 +1092,7 @@ const layerSwitches = document.getElementById("layer-switches")!
 checkbox(layerSwitches, "Collision points", null, on => { layers.points = on }, false)
 checkbox(layerSwitches, "Histogram",        null, on => { layers.bars = on }, false)
 checkbox(layerSwitches, "Hotspot zones",    null, on => { layers.zones = on; if (!on && dockZone >= 0) closeDock() }, false)
+checkbox(layerSwitches, "Data lens",        null, on => { layers.lens = on }, false)
 checkbox(layerSwitches, "Road changes",     null, on => { layers.schemes = on; if (!on && dockScheme >= 0) closeDock() }, false)
 
 const severityFilters = document.getElementById("severity-filters")!

@@ -471,3 +471,27 @@ footer a, .note a { color: inherit; }
 .sources { margin: 4px 0; padding-left: 18px; font-size: 12.5px; }
 .sources a { color: #3f007d; }
 .zone-summary .note { padding: 0; margin: 6px 0; }
+
+/* ── Data lens (VisQuill blueprint): drag the centre to move it ─────────── */
+
+.a9-lens-rim { fill: rgba(255, 255, 255, 0.35); stroke: rgba(1, 102, 94, 0.35); stroke-width: 14px; }
+.a9-lens-handle { r: 16px; fill: rgba(1, 102, 94, 0.15); stroke: #01665e; stroke-width: 1.5px; cursor: grab; }
+.a9-lens-handle:active { cursor: grabbing; }
+.a9-lens-baseline { fill: none; stroke: #01665e; stroke-width: 1px; }
+.a9-lens-sev-1 { fill: #b2182b; }
+.a9-lens-sev-2 { fill: #dfc27d; stroke: #8c510a; stroke-width: 0.8px; }
+.a9-lens-sev-3 { fill: #4393c3; }
+.a9-lens-year { fill: #525252; }     /* grey: apart from the teal histogram */
+.a9-lens-caption, .a9-lens-value, .a9-lens-title, .a9-lens-total {
+    text-anchor: middle;
+    dominant-baseline: middle;
+    paint-order: stroke;
+    stroke: #ffffff;
+    stroke-width: 3px;
+    pointer-events: none;
+    user-select: none;
+}
+.a9-lens-caption { font-size: 11px; fill: #374151; }
+.a9-lens-value { font-size: 11.5px; font-weight: 700; fill: #111827; }
+.a9-lens-title { font-size: 12px; font-weight: 700; fill: #003c30; letter-spacing: 0.04em; }
+.a9-lens-total { font-size: 15px; font-weight: 700; fill: #003c30; }

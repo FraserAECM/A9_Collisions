@@ -71,6 +71,8 @@ update its status; no code changes are needed. A link ending
 | Collision zones (`ZONE_RADIUS_M`, `ZONE_MIN`), speed-limit colours (`SPEED_COLORS`) | `src/main.ts` |
 | Severity colours, place names for tooltips | `SEVERITY`, `PLACES` in `src/main.ts` |
 | Colours of route and bars, panel look | `src/styles.css` |
+| Data lens: size (`LENS_RIM_PX`), bar length (`LENS_BAR_PX`), start position (`lensStart`) | `src/main.ts` |
+| Hotspot outline margin (`ZONE_PAD_PX`, `ZONE_MIN_PAD_PX`) | `src/main.ts` |
 | Title, text, sources | `index.html` |
 | Basemap style | `style` option in `src/map-adapter.ts` |
 
@@ -84,6 +86,7 @@ update its status; no code changes are needed. A link ending
   Any commercial use of this app needs a commercial VisQuill licence; see the
   GDK's LICENSE file (`node_modules/@visquill/visquill-gdk/LICENSE` after
   `npm install`) and [visquill.com](https://visquill.com).
-- `src/map-adapter.ts` is copied from visquill-lab (MIT).
+- `src/map-adapter.ts` and the data lens in `src/lens/` are copied from
+  visquill-lab (MIT).
 - Data: DfT STATS19 (OGL v3.0); OS Open Roads (OGL, © Crown copyright);
   map tiles OpenFreeMap / OpenMapTiles / OpenStreetMap (ODbL).
