@@ -1160,6 +1160,27 @@ document.querySelectorAll<HTMLButtonElement>("#metric button").forEach(button =>
 
 // ─── Scale bar (km) ──────────────────────────────────────────────────────
 
+/** North arrow: turns with the map if it is rotated; click to face north again. */
+class NorthArrow implements maplibregl.IControl {
+    private el = document.createElement("div")
+    onAdd(map: maplibregl.Map) {
+        this.el.className = "maplibregl-ctrl"
+        this.el.innerHTML =
+            `<button type="button" class="north-arrow" title="North (click to reset)" aria-label="North arrow: click to face north">` +
+            `<svg width="26" height="40" viewBox="0 0 26 40" aria-hidden="true">` +
+            `<text x="13" y="10" text-anchor="middle" font-size="11" font-weight="700" fill="#111827">N</text>` +
+            `<path d="M13 13 L21 36 L13 31 Z" fill="#111827"/><path d="M13 13 L5 36 L13 31 Z" fill="#ffffff" stroke="#111827" stroke-width="1.2"/>` +
+            `</svg></button>`
+        const svg = this.el.querySelector("svg")!
+        const turn = () => { svg.style.transform = `rotate(${-map.getBearing()}deg)` }
+        map.on("rotate", turn)
+        this.el.querySelector("button")!.addEventListener("click", () => map.resetNorth())
+        turn()
+        return this.el
+    }
+    onRemove() { this.el.remove() }
+}
+m.addControl(new NorthArrow(), "bottom-right")
 m.addControl(new maplibregl.ScaleControl({ maxWidth: SCALE_PX, unit: "metric" }), "bottom-right")
 m.on("zoomend", () => rebin())
 
