@@ -436,11 +436,12 @@ for (const i of dotOrder) {
 
 const LENS_RIM_PX = 70        // collisions within this many px of the centre count
 const LENS_BAR_PX = 60        // tallest bar
+const LENS_PLOT_GAP = 30      // px from the rim (title) out to the category names, so they never overlap
 
 const lensPlot = (aspect: string, categories: { style: string, name: string }[]): BarPlotScheme => ({
     type: "bar-plot",
     aspect,
-    offset: 14,
+    offset: LENS_PLOT_GAP,
     barWidth: 16,
     barOffset: 6,
     baselineStyle: "baseline",
@@ -457,6 +458,7 @@ const lensBase = (variable: string, title: string, plot: BarPlotScheme, x: numbe
     outerRadius: 110,
     initialAspect: plot.aspect,
     location: { x, y },
+    // Title on the rim; the plot (category names and bars) sits LENS_PLOT_GAP px further out.
     title: { text: title, style: "title", minLength: 40, minRadius: 40 },
     plots: [plot],
     onCollapse: { rimRadius: 20, innerRadius: 10, outerRadius: 10 },
